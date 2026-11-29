@@ -1,0 +1,167 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: var(--app-font-display, "Cairo", "IBM Plex Sans Arabic", system-ui, sans-serif);
+  --font-sans: var(--app-font-sans, "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif);
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+:root {
+  --app-font-display: "Cairo", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --app-font-sans: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.12);
+  --accent-border: rgba(37, 99, 235, 0.45);
+  --accent-text: #2563eb;
+  --accent-hex: #2563eb;
+}
+
+.dark {
+  --accent-primary: #2563eb;
+  --accent-hover: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(59, 130, 246, 0.5);
+  --accent-text: #60a5fa;
+  --accent-hex: #3b82f6;
+}
+
+:root[data-accent="emerald"] {
+  --accent-primary: #059669;
+  --accent-hover: #047857;
+  --accent-soft: rgba(5, 150, 105, 0.12);
+  --accent-border: rgba(5, 150, 105, 0.45);
+  --accent-text: #059669;
+  --accent-hex: #10b981;
+}
+.dark[data-accent="emerald"] {
+  --accent-primary: #059669;
+  --accent-hover: #10b981;
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --accent-border: rgba(16, 185, 129, 0.5);
+  --accent-text: #34d399;
+  --accent-hex: #10b981;
+}
+
+:root[data-accent="amber"] {
+  --accent-primary: #d97706;
+  --accent-hover: #b45309;
+  --accent-soft: rgba(217, 119, 6, 0.12);
+  --accent-border: rgba(217, 119, 6, 0.45);
+  --accent-text: #b45309;
+  --accent-hex: #f59e0b;
+}
+.dark[data-accent="amber"] {
+  --accent-primary: #d97706;
+  --accent-hover: #f59e0b;
+  --accent-soft: rgba(245, 158, 11, 0.16);
+  --accent-border: rgba(245, 158, 11, 0.5);
+  --accent-text: #fbbf24;
+  --accent-hex: #f59e0b;
+}
+
+:root[data-accent="crimson"] {
+  --accent-primary: #dc2626;
+  --accent-hover: #b91c1c;
+  --accent-soft: rgba(220, 38, 38, 0.12);
+  --accent-border: rgba(220, 38, 38, 0.45);
+  --accent-text: #dc2626;
+  --accent-hex: #ef4444;
+}
+.dark[data-accent="crimson"] {
+  --accent-primary: #dc2626;
+  --accent-hover: #ef4444;
+  --accent-soft: rgba(239, 68, 68, 0.16);
+  --accent-border: rgba(239, 68, 68, 0.5);
+  --accent-text: #f87171;
+  --accent-hex: #ef4444;
+}
+
+:root[data-accent="indigo"] {
+  --accent-primary: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.12);
+  --accent-border: rgba(79, 70, 229, 0.45);
+  --accent-text: #4f46e5;
+  --accent-hex: #6366f1;
+}
+.dark[data-accent="indigo"] {
+  --accent-primary: #4f46e5;
+  --accent-hover: #6366f1;
+  --accent-soft: rgba(99, 102, 241, 0.16);
+  --accent-border: rgba(99, 102, 241, 0.5);
+  --accent-text: #818cf8;
+  --accent-hex: #6366f1;
+}
+
+:root[data-accent="steel"] {
+  --accent-primary: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-soft: rgba(2, 132, 199, 0.12);
+  --accent-border: rgba(2, 132, 199, 0.45);
+  --accent-text: #0284c7;
+  --accent-hex: #0ea5e9;
+}
+.dark[data-accent="steel"] {
+  --accent-primary: #0284c7;
+  --accent-hover: #0ea5e9;
+  --accent-soft: rgba(14, 165, 233, 0.16);
+  --accent-border: rgba(14, 165, 233, 0.5);
+  --accent-text: #38bdf8;
+  --accent-hex: #38bdf8;
+}
+
+:root[data-font="tajawal"] {
+  --app-font-display: "Tajawal", "DM Sans", system-ui, sans-serif;
+  --app-font-sans: "Tajawal", "DM Sans", system-ui, sans-serif;
+}
+
+:root[data-font="readex"] {
+  --app-font-display: "Readex Pro", "Plus Jakarta Sans", system-ui, sans-serif;
+  --app-font-sans: "Readex Pro", "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+    max-width: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  input, textarea, select, button {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

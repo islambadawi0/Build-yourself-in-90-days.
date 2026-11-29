@@ -1,0 +1,6 @@
+{
+  "name": "بروتوكول الـ 90 يوماً — كيف تصلح نفسك",
+  "description": "تطبيق موبايل عملي لتحويل خطة الانضباط وتغيير الحياة في 90 يوماً إلى عادات يومية، تتبع جسدي، تركيز عميق، ومراجعة أسبوعية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
