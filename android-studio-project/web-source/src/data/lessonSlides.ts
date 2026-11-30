@@ -1,4 +1,4 @@
-import { MindsetSubTab, TabId } from '../types/protocol';
+import { BuildSubTab, PlanSubTab, TabId } from '../types/protocol';
 
 export interface LessonSlide {
   id: string;
@@ -9,7 +9,7 @@ export interface LessonSlide {
   subtitleEn: string;
   imageUrl: string;
   targetTab: TabId;
-  targetSubTab?: MindsetSubTab;
+  targetSubTab?: BuildSubTab | PlanSubTab;
   actionLabel: string;
   actionLabelEn: string;
   points: string[];
@@ -45,8 +45,8 @@ export const LESSON_SLIDES: LessonSlide[] = [
     subtitle: 'التشخيص الدقيق هو نقطة البداية',
     subtitleEn: 'Brutal Honesty Is the Starting Line',
     imageUrl: '/assets/aistudio/3e665dc0b98c11a426a15ecdad7361a4_f5be795b.webp',
-    targetTab: 'mindset',
-    targetSubTab: 'plan',
+    targetTab: 'plan',
+    targetSubTab: 'goals',
     actionLabel: 'افتح قسم المراجعة والـ 90 يوماً',
     actionLabelEn: 'Open 90-Day Audit & Plan',
     points: [
@@ -94,7 +94,8 @@ export const LESSON_SLIDES: LessonSlide[] = [
     subtitle: 'الجسد القوي يحمل عقلاً منضبطاً',
     subtitleEn: 'A Strong Body Carries a Disciplined Mind',
     imageUrl: '/assets/aistudio/51448d41d82b39a2d9d6e5a570729fb6_754fc232.webp',
-    targetTab: 'body',
+    targetTab: 'build',
+    targetSubTab: 'body',
     actionLabel: 'افتح متتبع الجسد والتدريب',
     actionLabelEn: 'Open Body & Training Tracker',
     points: [
@@ -118,7 +119,8 @@ export const LESSON_SLIDES: LessonSlide[] = [
     subtitle: 'استبدل الاستهلاك السلبي بالبناء الحقيقي',
     subtitleEn: 'Replace Passive Consumption with Creation',
     imageUrl: '/assets/aistudio/89bb0fd095388e2d7c5a2f7087acad3e_3380f944.webp',
-    targetTab: 'focus',
+    targetTab: 'build',
+    targetSubTab: 'focus',
     actionLabel: 'افتح مؤقت التركيز والمشاريع',
     actionLabelEn: 'Open Focus Timer & Projects',
     points: [
@@ -142,8 +144,8 @@ export const LESSON_SLIDES: LessonSlide[] = [
     subtitle: 'بيئتك تشكل سلوكك كل يوم',
     subtitleEn: 'Your Environment Shapes Every Habit',
     imageUrl: '/assets/aistudio/b581ff603f529ff498d7fe94ca8fb9c2_5cf8bad0.webp',
-    targetTab: 'mindset',
-    targetSubTab: 'environment',
+    targetTab: 'plan',
+    targetSubTab: 'goals',
     actionLabel: 'افتح البيئة ومراجعة الأحد',
     actionLabelEn: 'Open Environment & Sunday Review',
     points: [

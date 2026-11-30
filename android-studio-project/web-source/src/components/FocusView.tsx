@@ -3,8 +3,6 @@ import {
   Brain,
   Check,
   FolderGit2,
-  Pause,
-  Play,
   Plus,
   RotateCcw,
   SmartphoneNfc,
@@ -13,6 +11,11 @@ import {
 } from 'lucide-react';
 import { AppLanguage, DailyLog, DetoxApp, RealProject } from '../types/protocol';
 import { clampPercentage, formatTimerClock } from '../utils/protocol';
+import {
+  TactileCheckItem,
+  TactileSegmentedTabs,
+  TactileSquashPlayButton,
+} from './TactilePrimitives';
 
 interface FocusViewProps {
   language: AppLanguage;
@@ -51,19 +54,20 @@ export const FocusView: React.FC<FocusViewProps> = ({
 }) => {
   const isAr = language === 'ar';
 
-  // 60-90 min deep focus timer
   const [presetMinutes, setPresetMinutes] = useState<60 | 75 | 90>(60);
   const [secondsLeft, setSecondsLeft] = useState<number>(60 * 60);
   const [isRunning, setIsRunning] = useState(false);
 
-  // 90-second urge surfing neurobiological wave timer
   const [urgeSeconds, setUrgeSeconds] = useState<number>(90);
   const [urgeActive, setUrgeActive] = useState(false);
 
   const [editingSkill, setEditingSkill] = useState(false);
   const [skillDraft, setSkillDraft] = useState(primarySkill);
 
+  const [showAddApp, setShowAddApp] = useState(false);
   const [newAppName, setNewAppName] = useState('');
+
+  const [showAddProject, setShowAddProject] = useState(false);
   const [newProjectTitle, setNewProjectTitle] = useState('');
   const [projectError, setProjectError] = useState('');
 
@@ -133,68 +137,91 @@ export const FocusView: React.FC<FocusViewProps> = ({
         ? 'Hold softly (4s)'
         : 'Slow exhale (6s)';
 
+  const totalPresetSeconds = presetMinutes * 60;
+  const elapsedFraction = clampPercentage(
+    ((totalPresetSeconds - secondsLeft) / Math.max(1, totalPresetSeconds)) * 100
+  );
+  const ringRadius = 44;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - elapsedFraction / 100);
+
   return (
-    <div className="space-y-6">
-      {/* Top Row: Deep Focus 60-90 Min Timer + Primary High-Value Skill */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <section className="lg:col-span-7 bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-5">
+    <div className="space-y-5 animate-ios-enter">
+      {/* Top Row: Clean Focus Session + Skill & 90s Urge Reset */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <section className="lg:col-span-7 ios-card-hero rounded-[28px] p-5 sm:p-6 flex flex-col justify-between gap-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs text-[var(--accent-text)] font-medium">
-                {isAr
-                  ? 'مارسها لمدة 60-90 دقيقة من التركيز يومياً'
-                  : 'Practice 60–90 minutes of deep focus daily'}
-              </p>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white font-display mt-0.5">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white font-display">
                 {isAr ? 'جلسة التركيز العميق' : 'Deep Focus Session'}
               </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                {isAr
+                  ? `اليوم: ${log.focusMinutes} دقيقة من 90`
+                  : `Logged today: ${log.focusMinutes} / 90 min`}
+              </p>
             </div>
 
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#060911] border border-slate-200 dark:border-slate-800/80">
-              {([60, 75, 90] as const).map((mins) => (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => handleSelectPreset(mins)}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium transition-colors whitespace-nowrap ${
-                    presetMinutes === mins
-                      ? 'bg-[var(--accent-primary)] text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {mins} {isAr ? 'د' : 'm'}
-                </button>
-              ))}
-            </div>
+            <TactileSegmentedTabs
+              size="sm"
+              variant="glass"
+              ariaLabel={isAr ? 'مدة التركيز' : 'Focus duration'}
+              value={String(presetMinutes)}
+              onChange={(val) => handleSelectPreset(Number(val) as 60 | 75 | 90)}
+              options={[60, 75, 90].map((mins) => ({
+                id: String(mins),
+                label: `${mins} ${isAr ? 'د' : 'm'}`,
+              }))}
+            />
           </div>
 
-          <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-y border-slate-200 dark:border-slate-800/70">
-            <div>
+          <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-y border-black/[0.06] dark:border-white/[0.08]">
+            <div className="flex items-center gap-4">
+              <div className="relative w-[100px] h-[100px] shrink-0 flex items-center justify-center">
+                <svg width="100" height="100" viewBox="0 0 100 100" className="-rotate-90" aria-hidden="true">
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r={ringRadius}
+                    fill="none"
+                    className="stroke-black/[0.07] dark:stroke-white/[0.1]"
+                    strokeWidth="6"
+                  />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="var(--accent-primary)"
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringOffset}
+                    className="transition-all duration-300"
+                  />
+                </svg>
+                <span className="absolute text-xs font-mono font-bold text-[var(--accent-text)] tabular-nums">
+                  {elapsedFraction}%
+                </span>
+              </div>
+
               <div
                 data-testid="focus-timer-clock"
                 dir="ltr"
-                className="inline-block text-5xl sm:text-6xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white"
+                className="text-4xl sm:text-5xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white"
               >
                 {formatTimerClock(secondsLeft)}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
-                {isAr ? 'تركيز اليوم المسجل: ' : 'Logged today: '}
-                <strong className="text-slate-900 dark:text-slate-200">
-                  {log.focusMinutes} {isAr ? 'دقيقة' : 'min'}
-                </strong>{' '}
-                · {isAr ? 'الهدف 60–90 دقيقة' : 'Target 60–90 min'}
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsRunning((r) => !r)}
-                className="min-h-[48px] px-5 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-              >
-                {isRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                <span>{isAr ? (isRunning ? 'إيقاف مؤقت' : 'بدء الجلسة') : isRunning ? 'Pause' : 'Start'}</span>
-              </button>
+              <TactileSquashPlayButton
+                isPlaying={isRunning}
+                onToggle={() => setIsRunning((r) => !r)}
+                playLabel={isAr ? 'ابدأ' : 'Start'}
+                pauseLabel={isAr ? 'إيقاف' : 'Pause'}
+                className="ios-pressable min-h-[44px] px-5 py-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shadow-sm"
+              />
 
               <button
                 type="button"
@@ -203,7 +230,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                   setSecondsLeft(presetMinutes * 60);
                 }}
                 aria-label={isAr ? 'إعادة ضبط المؤقت' : 'Reset timer'}
-                className="min-h-[48px] min-w-[48px] rounded-xl bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1B263D] text-slate-700 dark:text-slate-300 flex items-center justify-center transition-colors"
+                className="ios-pressable min-h-[44px] min-w-[44px] rounded-full bg-black/[0.05] dark:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
@@ -211,128 +238,98 @@ export const FocusView: React.FC<FocusViewProps> = ({
               <button
                 type="button"
                 onClick={handleCompleteNow}
-                className="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1B263D] border border-slate-200 dark:border-slate-700/80 text-xs font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="ios-pressable min-h-[44px] px-4 py-2 rounded-full bg-black/[0.05] dark:bg-white/[0.08] text-xs font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Check className="w-4 h-4 text-[var(--accent-text)]" />
-                <span>{isAr ? 'تسجيل الجلسة' : 'Log Session'}</span>
+                <span>{isAr ? 'تسجيل' : 'Log'}</span>
               </button>
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              <span>{isAr ? 'تقدم هدف اليوم' : 'Daily Focus Goal'}</span>
-              <span>
-                {Math.min(100, Math.round((log.focusMinutes / 90) * 100))}%{' '}
-                {isAr ? 'من 90 دقيقة' : 'of 90 min'}
-              </span>
-            </div>
-            <div className="h-2 rounded-full bg-slate-200 dark:bg-[#060911] overflow-hidden">
-              <div
-                className="h-full bg-[var(--accent-primary)] transition-all duration-300"
-                style={{ width: `${Math.min(100, (log.focusMinutes / 90) * 100)}%` }}
-              />
-            </div>
+          <div className="h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
+              style={{ width: `${Math.min(100, (log.focusMinutes / 90) * 100)}%` }}
+            />
           </div>
         </section>
 
-        {/* Single High-Value Skill + Urge Surfing 90s Reset */}
-        <div className="lg:col-span-5 space-y-5">
-          <section className="bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4">
-            <div className="space-y-2">
-              <p className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                <span>
-                  {isAr ? 'اختر مهارة واحدة قيمة لتطويرها' : 'Choose one valuable skill to master'}
-                </span>
-              </p>
-              {editingSkill ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (skillDraft.trim()) onUpdatePrimarySkill(skillDraft.trim());
-                    setEditingSkill(false);
-                  }}
-                  className="space-y-2"
-                >
-                  <input
-                    type="text"
-                    value={skillDraft}
-                    onChange={(e) => setSkillDraft(e.target.value)}
-                    aria-label={isAr ? 'المهارة الأساسية' : 'Primary skill'}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)]"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] text-xs font-semibold text-white"
-                    >
-                      {isAr ? 'حفظ المهارة' : 'Save Skill'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingSkill(false)}
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#141D2F] text-xs text-slate-700 dark:text-slate-300"
-                    >
-                      {isAr ? 'إلغاء' : 'Cancel'}
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white leading-snug font-display">
+        <div className="lg:col-span-5 space-y-4">
+          {/* Primary Skill Card */}
+          <section className="ios-card rounded-[26px] p-5 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                  <span>{isAr ? 'المهارة الأساسية' : 'Core Skill'}</span>
+                </p>
+                {!editingSkill ? (
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white mt-0.5 font-display truncate">
                     {primarySkill}
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSkillDraft(primarySkill);
-                      setEditingSkill(true);
-                    }}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1B263D] text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap shrink-0"
-                  >
-                    {isAr ? 'تغيير' : 'Change'}
-                  </button>
-                </div>
-              )}
+                ) : null}
+              </div>
+
+              {!editingSkill ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkillDraft(primarySkill);
+                    setEditingSkill(true);
+                  }}
+                  className="ios-pressable min-h-[36px] px-3 py-1 rounded-full bg-black/[0.05] dark:bg-white/[0.08] text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+                >
+                  {isAr ? 'تغيير' : 'Edit'}
+                </button>
+              ) : null}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-4 border-t border-slate-200 dark:border-slate-800/80">
-              <div className="rounded-2xl bg-slate-100 dark:bg-[#141D2F]/70 p-3.5">
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                  {isAr ? 'إجمالي التركيز' : 'Total Focus'}
-                </span>
-                <span className="text-xl font-bold text-slate-900 dark:text-white font-mono tabular-nums mt-1 block">
-                  {(totalSkillMinutes / 60).toFixed(1)} {isAr ? 'ساعة' : 'hrs'}
-                </span>
-              </div>
-              <div className="rounded-2xl bg-slate-100 dark:bg-[#141D2F]/70 p-3.5">
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                  {isAr ? 'وقت مسترد يومياً' : 'Time Reclaimed'}
-                </span>
-                <span className="text-xl font-bold text-[var(--accent-text)] font-mono tabular-nums mt-1 block">
-                  {savedMinutesDaily} {isAr ? 'د' : 'm'}
-                </span>
-              </div>
-            </div>
+            {editingSkill ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (skillDraft.trim()) onUpdatePrimarySkill(skillDraft.trim());
+                  setEditingSkill(false);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={skillDraft}
+                  onChange={(e) => setSkillDraft(e.target.value)}
+                  aria-label={isAr ? 'المهارة الأساسية' : 'Primary skill'}
+                  className="flex-1 min-w-0 min-h-[40px] px-3.5 py-1.5 rounded-full bg-black/[0.04] dark:bg-black/40 border border-black/[0.08] dark:border-white/[0.12] text-sm text-slate-900 dark:text-white"
+                />
+                <button
+                  type="submit"
+                  className="ios-pressable min-h-[40px] px-4 rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-white"
+                >
+                  {isAr ? 'حفظ' : 'Save'}
+                </button>
+              </form>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                {isAr
+                  ? `الإجمالي: ${(totalSkillMinutes / 60).toFixed(1)} س · وقت مسترد: ${savedMinutesDaily} د/يوم`
+                  : `Total: ${(totalSkillMinutes / 60).toFixed(1)}h · Reclaimed: ${savedMinutesDaily}m/day`}
+              </p>
+            )}
           </section>
 
-          {/* Scientific 90-Second Urge Surfing Reset */}
-          <section className="bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 space-y-3">
-            <div className="flex items-start justify-between gap-3">
+          {/* 90-Second Urge Reset */}
+          <section className="ios-card rounded-[26px] p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display flex items-center gap-1.5">
                   <Brain className="w-4 h-4 text-[var(--accent-text)]" />
-                  <span>
-                    {isAr ? 'بروتوكول كسر موجة الرغبة (90 ثانية)' : '90-Second Urge Surfing Reset'}
-                  </span>
+                  <span>{isAr ? 'تهدئة التشتت (90 ثانية)' : '90s Urge Reset'}</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                   {urgeActive
                     ? breathCue
                     : isAr
-                      ? `رغبات تم تجاوزها اليوم: ${log.urgesDefeated}`
-                      : `Urges overcome today: ${log.urgesDefeated}`}
+                      ? `تجاوزت اليوم: ${log.urgesDefeated}`
+                      : `Overcome today: ${log.urgesDefeated}`}
                 </p>
               </div>
               <span dir="ltr" className="text-lg font-bold font-mono tabular-nums text-[var(--accent-text)]">
@@ -344,15 +341,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
               <button
                 type="button"
                 onClick={() => setUrgeActive((v) => !v)}
-                className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white whitespace-nowrap"
+                className="ios-pressable flex-1 min-h-[40px] px-4 py-1.5 rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-white whitespace-nowrap"
               >
-                {isAr
-                  ? urgeActive
-                    ? 'إيقاف التهدئة'
-                    : 'تشتتت؟ ابدأ 90 ثانية'
-                  : urgeActive
-                    ? 'Pause Reset'
-                    : 'Tempted? Start 90s Reset'}
+                {isAr ? (urgeActive ? 'إيقاف' : 'تهدئة 90ث') : urgeActive ? 'Pause' : 'Start 90s'}
               </button>
               <button
                 type="button"
@@ -361,193 +352,168 @@ export const FocusView: React.FC<FocusViewProps> = ({
                   setUrgeSeconds(90);
                   onLogUrgeDefeated();
                 }}
-                className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#141D2F] text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                className="ios-pressable min-h-[40px] px-3.5 py-1.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
               >
-                {isAr ? 'تجاوزتها' : 'Defeated'}
+                {isAr ? 'تم' : 'Done'}
               </button>
             </div>
           </section>
         </div>
       </div>
 
-      {/* Bottom Row: Deleted Time-Wasting Apps + Real Projects */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="lg:col-span-5 bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 space-y-4">
-          <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white font-display flex items-center gap-2">
-              <SmartphoneNfc className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>
-                {isAr ? 'التحرر من التطبيقات المستهلكة للوقت' : 'Delete Time-Wasting Apps'}
-              </span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              {isAr ? 'محذوف أو مقيد:' : 'Removed / restricted:'} {deletedAppsCount}{' '}
-              {isAr ? 'من' : 'of'} {detoxApps.length}
-            </p>
+      {/* Bottom Row: Distracting Apps & Real Projects with Collapsible + Add */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <section className="lg:col-span-5 ios-card rounded-[26px] p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-display flex items-center gap-2">
+                <SmartphoneNfc className="w-4 h-4 text-[var(--accent-text)]" />
+                <span>{isAr ? 'التطبيقات المشتتة' : 'Distracting Apps'}</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                {deletedAppsCount} / {detoxApps.length} {isAr ? 'مقيد' : 'restricted'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAddApp((v) => !v)}
+              className="ios-pressable min-h-[36px] px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isAr ? 'إضافة' : 'Add'}</span>
+            </button>
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!newAppName.trim()) return;
-              onAddDetoxApp(newAppName.trim());
-              setNewAppName('');
-            }}
-            className="flex gap-2"
-          >
-            <input
-              type="text"
-              value={newAppName}
-              onChange={(e) => setNewAppName(e.target.value)}
-              placeholder={isAr ? 'أضف تطبيقاً يستهلك وقتك...' : 'Add a distracting app...'}
-              aria-label={isAr ? 'اسم التطبيق المشتت' : 'Distracting app name'}
-              className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
-            />
-            <button
-              type="submit"
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white whitespace-nowrap shrink-0"
+          {showAddApp ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newAppName.trim()) return;
+                onAddDetoxApp(newAppName.trim());
+                setNewAppName('');
+                setShowAddApp(false);
+              }}
+              className="flex gap-2 animate-ios-enter"
             >
-              {isAr ? 'إضافة' : 'Add'}
-            </button>
-          </form>
+              <input
+                type="text"
+                autoFocus
+                value={newAppName}
+                onChange={(e) => setNewAppName(e.target.value)}
+                placeholder={isAr ? 'اسم التطبيق المشتت...' : 'App name...'}
+                aria-label={isAr ? 'اسم التطبيق المشتت' : 'Distracting app name'}
+                className="flex-1 min-w-0 min-h-[42px] px-3.5 py-1.5 rounded-full bg-black/[0.04] dark:bg-black/40 border border-black/[0.08] dark:border-white/[0.1] text-sm text-slate-900 dark:text-white"
+              />
+              <button
+                type="submit"
+                className="ios-pressable min-h-[42px] px-4 rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-white whitespace-nowrap"
+              >
+                {isAr ? 'حفظ' : 'Save'}
+              </button>
+            </form>
+          ) : null}
 
-          <ul className="divide-y divide-slate-200 dark:divide-slate-800/70">
+          <ul className="ios-inset-group px-3 divide-y divide-black/[0.06] dark:divide-white/[0.06]">
             {detoxApps.map((app) => (
-              <li key={app.id} className="py-2.5 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => onToggleDetoxApp(app.id)}
-                  className="flex-1 min-h-[44px] flex items-center gap-3 text-start"
-                >
-                  <span
-                    className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                      app.deletedOrRestricted
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'bg-slate-100 dark:bg-[#141D2F] border border-slate-300 dark:border-slate-700 text-transparent'
-                    }`}
+              <TactileCheckItem
+                key={app.id}
+                checked={app.deletedOrRestricted}
+                label={app.name}
+                onToggle={() => onToggleDetoxApp(app.id)}
+                rightAction={
+                  <button
+                    type="button"
+                    onClick={() => onDeleteDetoxApp(app.id)}
+                    aria-label={`${isAr ? 'إزالة' : 'Remove'} ${app.name}`}
+                    className="ios-pressable min-h-[38px] min-w-[38px] rounded-full text-slate-400 hover:text-rose-500 flex items-center justify-center shrink-0"
                   >
-                    <Check className="w-3.5 h-3.5" />
-                  </span>
-                  <div className="min-w-0">
-                    <span
-                      className={`text-sm block ${
-                        app.deletedOrRestricted
-                          ? 'line-through text-slate-400'
-                          : 'text-slate-800 dark:text-slate-100'
-                      }`}
-                    >
-                      {app.name}
-                    </span>
-                    <span className="text-xs text-slate-500 tabular-nums">
-                      {isAr
-                        ? app.deletedOrRestricted
-                          ? 'محذوف / مقيد'
-                          : 'ما زال يستهلك وقتك'
-                        : app.deletedOrRestricted
-                          ? 'Deleted / restricted'
-                          : 'Still active'}{' '}
-                      · {app.minutesSavedPerDay} {isAr ? 'د/يوم' : 'm/day'}
-                    </span>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteDetoxApp(app.id)}
-                  aria-label={`${isAr ? 'إزالة' : 'Remove'} ${app.name}`}
-                  className="min-h-[44px] min-w-[44px] rounded-xl text-slate-400 hover:text-rose-500 flex items-center justify-center shrink-0"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </li>
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                }
+              />
             ))}
           </ul>
         </section>
 
-        <section className="lg:col-span-7 bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 space-y-4">
-          <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white font-display flex items-center gap-2">
-              <FolderGit2 className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>
-                {isAr
-                  ? 'مشاريع حقيقية بدلاً من الدروس اللانهائية'
-                  : 'Build Real Projects Instead of Endless Tutorials'}
-              </span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isAr
-                ? 'أنشئ مخرجات ملموسة تثبت تطورك الفعلي في المهارة'
-                : 'Ship real work that proves real progress'}
-            </p>
+        <section className="lg:col-span-7 ios-card rounded-[26px] p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-display flex items-center gap-2">
+                <FolderGit2 className="w-4 h-4 text-[var(--accent-text)]" />
+                <span>{isAr ? 'مشاريع حقيقية' : 'Real Projects'}</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {isAr ? 'اصنع مخرجات ملموسة بدلاً من الدروس العابرة' : 'Build tangible output'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAddProject((v) => !v)}
+              className="ios-pressable min-h-[36px] px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isAr ? 'مشروع' : 'Project'}</span>
+            </button>
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!newProjectTitle.trim()) {
-                setProjectError(
-                  isAr ? 'اكتب اسم المشروع الحقيقي أولاً' : 'Enter a project title first'
-                );
-                return;
-              }
-              setProjectError('');
-              onAddProject(newProjectTitle.trim(), primarySkill.split(' ')[0] || 'Skill');
-              setNewProjectTitle('');
-            }}
-            className="space-y-1.5"
-          >
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={newProjectTitle}
-                onChange={(e) => {
-                  setNewProjectTitle(e.target.value);
-                  if (projectError) setProjectError('');
-                }}
-                placeholder={
-                  isAr ? 'أضف مشروعاً عملياً تنفذه الآن...' : 'Add a real project you are shipping...'
+          {showAddProject ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newProjectTitle.trim()) {
+                  setProjectError(isAr ? 'اكتب اسم المشروع أولاً' : 'Enter a project title');
+                  return;
                 }
-                aria-label={isAr ? 'اسم المشروع الحقيقي' : 'Real project title'}
-                className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
-              />
-              <button
-                type="submit"
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'مشروع' : 'Project'}</span>
-              </button>
-            </div>
-            {projectError ? <p className="text-xs text-rose-500">{projectError}</p> : null}
-          </form>
+                setProjectError('');
+                onAddProject(newProjectTitle.trim(), primarySkill.split(' ')[0] || 'Skill');
+                setNewProjectTitle('');
+                setShowAddProject(false);
+              }}
+              className="space-y-1.5 animate-ios-enter"
+            >
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  autoFocus
+                  value={newProjectTitle}
+                  onChange={(e) => {
+                    setNewProjectTitle(e.target.value);
+                    if (projectError) setProjectError('');
+                  }}
+                  placeholder={isAr ? 'اسم المشروع العملي...' : 'Project title...'}
+                  aria-label={isAr ? 'اسم المشروع الحقيقي' : 'Real project title'}
+                  className="flex-1 min-w-0 min-h-[42px] px-3.5 py-1.5 rounded-full bg-black/[0.04] dark:bg-black/40 border border-black/[0.08] dark:border-white/[0.1] text-sm text-slate-900 dark:text-white"
+                />
+                <button
+                  type="submit"
+                  className="ios-pressable min-h-[42px] px-4 rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-white whitespace-nowrap"
+                >
+                  {isAr ? 'حفظ' : 'Save'}
+                </button>
+              </div>
+              {projectError ? <p className="text-xs text-rose-500">{projectError}</p> : null}
+            </form>
+          ) : null}
 
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {realProjects.map((project) => (
-              <div
-                key={project.id}
-                className="p-4 rounded-2xl bg-slate-50 dark:bg-[#141D2F]/60 border border-slate-200 dark:border-slate-800/80 space-y-3"
-              >
-                <div className="flex items-start justify-between gap-3">
+              <div key={project.id} className="p-4 rounded-[20px] ios-inset-group space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      {project.skillTag} ·{' '}
-                      {isAr
-                        ? project.status === 'shipped'
-                          ? 'مكتمل ومنشور'
-                          : 'قيد التنفيذ'
-                        : project.status === 'shipped'
-                          ? 'Shipped'
-                          : 'In Progress'}{' '}
-                      · {project.progress}%
-                    </p>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
                       {project.title}
                     </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      {project.progress}%
+                    </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => onDeleteProject(project.id)}
                     aria-label={`${isAr ? 'حذف المشروع' : 'Delete project'} ${project.title}`}
-                    className="min-h-[40px] min-w-[40px] rounded-xl text-slate-400 hover:text-rose-500 flex items-center justify-center shrink-0"
+                    className="ios-pressable min-h-[36px] min-w-[36px] rounded-full text-slate-400 hover:text-rose-500 flex items-center justify-center shrink-0"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -564,23 +530,16 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     onChange={(e) =>
                       onUpdateProjectProgress(project.id, clampPercentage(Number(e.target.value)))
                     }
-                    style={{ accentColor: 'var(--accent-hex)' }}
-                    className="flex-1 cursor-pointer"
+                    className="ios-slider flex-1"
                   />
                   <button
                     type="button"
                     onClick={() =>
                       onUpdateProjectProgress(project.id, project.progress === 100 ? 50 : 100)
                     }
-                    className="min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#060911] border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 hover:border-[var(--accent-primary)] whitespace-nowrap shrink-0"
+                    className="ios-pressable min-h-[34px] px-3 rounded-full bg-white dark:bg-white/[0.08] text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
                   >
-                    {isAr
-                      ? project.progress === 100
-                        ? 'إعادة فتح'
-                        : 'إتمام 100%'
-                      : project.progress === 100
-                        ? 'Reopen'
-                        : 'Complete'}
+                    {project.progress === 100 ? (isAr ? 'إعادة' : 'Reopen') : isAr ? 'تم' : 'Done'}
                   </button>
                 </div>
               </div>

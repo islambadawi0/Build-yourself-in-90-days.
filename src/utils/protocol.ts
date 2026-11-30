@@ -83,6 +83,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   accentColor: 'cobalt',
   dynamicAutoColor: false,
   customFont: 'cairo',
+  soundEnabled: false,
 };
 
 export function resolveEffectiveAccentColor(

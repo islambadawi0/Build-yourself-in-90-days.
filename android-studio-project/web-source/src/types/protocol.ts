@@ -1,4 +1,8 @@
-export type TabId = 'today' | 'body' | 'focus' | 'spiritual' | 'mindset' | 'settings';
+export type TabId = 'today' | 'spiritual' | 'build' | 'plan' | 'settings';
+
+export type BuildSubTab = 'focus' | 'body';
+
+export type PlanSubTab = 'goals' | 'challenges' | 'goggins';
 
 export type MindsetSubTab = 'goggins' | 'challenges' | 'plan' | 'environment';
 
@@ -43,6 +47,7 @@ export interface AppPreferences {
   accentColor: AccentColorId;
   dynamicAutoColor: boolean;
   customFont: CustomFontId;
+  soundEnabled?: boolean;
 }
 
 export interface DailyTask {

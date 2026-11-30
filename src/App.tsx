@@ -2,28 +2,49 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   CheckSquare,
-  Dumbbell,
-  Flame,
   MoonStar,
   Settings,
+  Target,
   Timer,
 } from 'lucide-react';
 import { AuditPlanView } from './components/AuditPlanView';
 import { BodyView } from './components/BodyView';
 import { CoverScreen } from './components/CoverScreen';
 import { DailyChallengesView } from './components/DailyChallengesView';
-import { EnvironmentView } from './components/EnvironmentView';
 import { FocusView } from './components/FocusView';
 import { GogginsMindsetView } from './components/GogginsMindsetView';
 import { LessonDeckModal } from './components/LessonDeckModal';
 import { SettingsView } from './components/SettingsView';
 import { SpiritualView } from './components/SpiritualView';
+import type { User } from 'firebase/auth';
+import {
+  IosConfirmDialog,
+  IosPageHeader,
+  TactileBellButton,
+  TactileFloatingTabBar,
+  TactileOdometer,
+  TactileSegmentedTabs,
+} from './components/TactilePrimitives';
+import { TactileSwipePager } from './components/TactileSwipePager';
 import { TodayView } from './components/TodayView';
+import { sharedSoundEngine } from './moments/sound';
+import {
+  DriveBackupMeta,
+  deleteProtocolBackupFromDrive,
+  findProtocolBackupInDrive,
+  getDriveAccessToken,
+  initGoogleAuth,
+  loadProtocolBackupFromDrive,
+  saveProtocolBackupToDrive,
+  signInWithGoogleDrive,
+  signOutGoogle,
+} from './services/googleAuthDrive';
 import {
   AppPreferences,
+  BuildSubTab,
   DailyLog,
-  MindsetSubTab,
   PhysicalGoal,
+  PlanSubTab,
   ProtocolState,
   TabId,
 } from './types/protocol';
@@ -44,15 +65,34 @@ import {
 
 export default function App() {
   const todayIso = useMemo(() => formatIsoDate(new Date()), []);
-  const autostart = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  const urlParams = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { autostart: false };
+    }
+    const sp = new URLSearchParams(window.location.search);
+    return {
+      autostart: sp.get('autostart') === '1',
+    };
   }, []);
 
   const [state, setState] = useState<ProtocolState>(() => loadProtocolState(todayIso));
   const [activeTab, setActiveTab] = useState<TabId>('today');
-  const [mindsetSubTab, setMindsetSubTab] = useState<MindsetSubTab>('goggins');
+  const [buildSubTab, setBuildSubTab] = useState<BuildSubTab>('focus');
+  const [planSubTab, setPlanSubTab] = useState<PlanSubTab>('goals');
   const [isDeckOpen, setIsDeckOpen] = useState(false);
+
+  const [googleUser, setGoogleUser] = useState<User | null>(null);
+  const [hasDriveToken, setHasDriveToken] = useState(false);
+  const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
+  const [cloudBackupMeta, setCloudBackupMeta] = useState<DriveBackupMeta | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudMessage, setCloudMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+  const [pendingCloudAction, setPendingCloudAction] = useState<
+    'overwrite_backup' | 'restore_backup' | 'delete_backup' | null
+  >(null);
+
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return true;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -63,11 +103,37 @@ export default function App() {
   }, [state]);
 
   useEffect(() => {
+    sharedSoundEngine.setEnabled(Boolean(state.preferences.soundEnabled));
+  }, [state.preferences.soundEnabled]);
+
+  useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = initGoogleAuth(
+      (user, token) => {
+        setGoogleUser(user);
+        setHasDriveToken(Boolean(token));
+        void findProtocolBackupInDrive(token)
+          .then((meta) => setCloudBackupMeta(meta))
+          .catch(() => {
+            // Silently ignore initial metadata lookup errors until user triggers sync
+          });
+      },
+      (user) => {
+        setGoogleUser(user);
+        setHasDriveToken(false);
+        if (!user) {
+          setCloudBackupMeta(null);
+        }
+      }
+    );
+    return unsubscribe;
   }, []);
 
   const language = state.preferences.language;
@@ -93,15 +159,29 @@ export default function App() {
   }> = [
     { id: 'today', label: t.tabs.today, title: t.tabTitles.today, icon: CheckSquare },
     { id: 'spiritual', label: t.tabs.spiritual, title: t.tabTitles.spiritual, icon: MoonStar },
-    { id: 'body', label: t.tabs.body, title: t.tabTitles.body, icon: Dumbbell },
-    { id: 'focus', label: t.tabs.focus, title: t.tabTitles.focus, icon: Timer },
-    { id: 'mindset', label: t.tabs.mindset, title: t.tabTitles.mindset, icon: Flame },
+    { id: 'build', label: t.tabs.build, title: t.tabTitles.build, icon: Timer },
+    { id: 'plan', label: t.tabs.plan, title: t.tabTitles.plan, icon: Target },
     { id: 'settings', label: t.tabs.settings, title: t.tabTitles.settings, icon: Settings },
   ];
 
-  const showCover = !state.hasStarted && !autostart;
+  const handleNavigateFromDeck = (tab: TabId, subTab?: BuildSubTab | PlanSubTab) => {
+    setState((prev) => ({ ...prev, hasStarted: true }));
+    setActiveTab(tab);
+    if (tab === 'build' && (subTab === 'focus' || subTab === 'body')) {
+      setBuildSubTab(subTab);
+    } else if (tab === 'plan' && (subTab === 'goals' || subTab === 'challenges' || subTab === 'goggins')) {
+      setPlanSubTab(subTab);
+    }
+  };
+
+  const showCover = !state.hasStarted && !urlParams.autostart;
   const currentLog = getOrCreateDailyLog(state, state.selectedDate);
   const currentTabMeta = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
+  const activeTabIndex = tabs.findIndex((tab) => tab.id === activeTab);
+  const buildSubOrder: BuildSubTab[] = ['focus', 'body'];
+  const buildSubIndex = buildSubOrder.indexOf(buildSubTab);
+  const planSubOrder: PlanSubTab[] = ['goals', 'challenges', 'goggins'];
+  const planSubIndex = planSubOrder.indexOf(planSubTab);
 
   const updatePreferences = (patch: Partial<AppPreferences>) => {
     setState((prev) => ({
@@ -155,96 +235,232 @@ export default function App() {
     });
   };
 
+  const handleGoogleSignIn = async () => {
+    setCloudBusy(true);
+    setGoogleAuthError(null);
+    setCloudMessage(null);
+    try {
+      const { user, accessToken } = await signInWithGoogleDrive();
+      setGoogleUser(user);
+      setHasDriveToken(true);
+      try {
+        const meta = await findProtocolBackupInDrive(accessToken);
+        setCloudBackupMeta(meta);
+      } catch {
+        setCloudBackupMeta(null);
+      }
+      setState((prev) => ({ ...prev, hasStarted: true }));
+    } catch (err) {
+      const msg =
+        language === 'ar'
+          ? 'تعذر إتمام تسجيل الدخول بحساب Google. تأكد من السماح بالنوافذ المنبثقة وأعد المحاولة.'
+          : 'Could not complete Google Sign-In. Please allow popups and try again.';
+      setGoogleAuthError(msg);
+      setCloudMessage({ kind: 'err', text: msg });
+      console.error('Google Sign-In failed:', err);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleGoogleSignOut = async () => {
+    setCloudBusy(true);
+    try {
+      await signOutGoogle();
+      setGoogleUser(null);
+      setHasDriveToken(false);
+      setCloudBackupMeta(null);
+      setCloudMessage(null);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const executeDriveSave = async (existingFileId?: string | null) => {
+    const token = getDriveAccessToken();
+    if (!token) {
+      setHasDriveToken(false);
+      setCloudMessage({ kind: 'err', text: t.settings.cloudErrGeneric });
+      return;
+    }
+    setCloudBusy(true);
+    setCloudMessage(null);
+    try {
+      const saved = await saveProtocolBackupToDrive(token, state, existingFileId);
+      setCloudBackupMeta(saved);
+      setCloudMessage({ kind: 'ok', text: t.settings.cloudSavedOk });
+    } catch {
+      setCloudMessage({ kind: 'err', text: t.settings.cloudErrGeneric });
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudSaveRequest = () => {
+    if (cloudBackupMeta?.fileId) {
+      setPendingCloudAction('overwrite_backup');
+    } else {
+      void executeDriveSave(null);
+    }
+  };
+
+  const handleConfirmCloudAction = async () => {
+    const action = pendingCloudAction;
+    if (!action) return;
+    const token = getDriveAccessToken();
+    if (!token) {
+      setPendingCloudAction(null);
+      setHasDriveToken(false);
+      setCloudMessage({ kind: 'err', text: t.settings.cloudErrGeneric });
+      return;
+    }
+
+    setCloudBusy(true);
+    setCloudMessage(null);
+    try {
+      if (action === 'overwrite_backup' && cloudBackupMeta?.fileId) {
+        const saved = await saveProtocolBackupToDrive(token, state, cloudBackupMeta.fileId);
+        setCloudBackupMeta(saved);
+        setCloudMessage({ kind: 'ok', text: t.settings.cloudSavedOk });
+      } else if (action === 'restore_backup' && cloudBackupMeta?.fileId) {
+        const restored = await loadProtocolBackupFromDrive(
+          token,
+          cloudBackupMeta.fileId,
+          todayIso
+        );
+        if (restored) {
+          setState({ ...restored, hasStarted: true });
+          setCloudMessage({ kind: 'ok', text: t.settings.cloudRestoredOk });
+        } else {
+          setCloudMessage({ kind: 'err', text: t.settings.importError });
+        }
+      } else if (action === 'delete_backup' && cloudBackupMeta?.fileId) {
+        await deleteProtocolBackupFromDrive(token, cloudBackupMeta.fileId);
+        setCloudBackupMeta(null);
+        setCloudMessage({ kind: 'ok', text: t.settings.cloudDeletedOk });
+      }
+    } catch {
+      setCloudMessage({ kind: 'err', text: t.settings.cloudErrGeneric });
+    } finally {
+      setCloudBusy(false);
+      setPendingCloudAction(null);
+    }
+  };
+
   if (showCover) {
     return (
       <>
         <CoverScreen
           language={language}
+          isDark={isDark}
+          soundEnabled={Boolean(state.preferences.soundEnabled)}
+          googleUserEmail={googleUser?.email}
+          googleSigningIn={cloudBusy}
+          googleAuthError={googleAuthError}
+          onToggleSound={() =>
+            updatePreferences({ soundEnabled: !(state.preferences.soundEnabled ?? false) })
+          }
           onToggleLanguage={(lang) => updatePreferences({ language: lang })}
-          onStartProtocol={() => setState((prev) => ({ ...prev, hasStarted: true }))}
+          onToggleTheme={(mode) => updatePreferences({ themeMode: mode })}
+          onStartAsGuest={() => setState((prev) => ({ ...prev, hasStarted: true }))}
+          onGoogleSignIn={handleGoogleSignIn}
           onOpenDeck={() => setIsDeckOpen(true)}
         />
         <LessonDeckModal
           language={language}
           isOpen={isDeckOpen}
           onClose={() => setIsDeckOpen(false)}
-          onNavigateTab={(tab, subTab) => {
-            setState((prev) => ({ ...prev, hasStarted: true }));
-            setActiveTab(tab);
-            if (subTab) setMindsetSubTab(subTab);
-          }}
+          onNavigateTab={handleNavigateFromDeck}
         />
       </>
     );
   }
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 dark:bg-[#060911] text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Compact Mobile Header (52px) + 3-Zone Desktop Header */}
-      <header className="sticky top-0 z-30 w-full bg-white/90 dark:bg-[#060911]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80">
-        {/* Mobile Top App Bar */}
-        <div className="lg:hidden h-[52px] px-4 flex items-center justify-between gap-3">
-          <div className="min-w-0 flex items-center gap-2">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip ios-ambient-bg text-slate-900 dark:text-white flex flex-col">
+      {/* iOS 27 Scroll-Edge Floating Glass Header (No Hard 1px Border) */}
+      <header className="sticky top-0 z-30 w-full ios-scroll-edge-top">
+        {/* Mobile Compact Glass Pill Strip */}
+        <div className="lg:hidden px-3.5 pt-2 pb-1.5 flex items-center justify-between gap-2">
+          <div className="ios-glass-pill rounded-full px-3.5 py-1.5 min-w-0 flex items-center gap-2">
             <span className="text-sm font-bold text-slate-900 dark:text-white font-display truncate">
               {currentTabMeta.title}
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap shrink-0">
-              · {dayNumber}/90
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap shrink-0 inline-flex items-center gap-0.5">
+              · <TactileOdometer value={dayNumber} />/90
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsDeckOpen(true)}
-            aria-label={language === 'ar' ? 'عرض بطاقات الدرس' : 'View lesson cards'}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1B263D] text-xs font-medium text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-            <span>{t.cardsBtn}</span>
-          </button>
+          <div className="ios-glass-pill rounded-full p-1 flex items-center gap-1 shrink-0">
+            <TactileBellButton
+              enabled={Boolean(state.preferences.soundEnabled)}
+              onToggle={() =>
+                updatePreferences({ soundEnabled: !(state.preferences.soundEnabled ?? false) })
+              }
+              ariaLabel={language === 'ar' ? 'تبديل الصوت الفيزيائي' : 'Toggle tactile audio'}
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                sharedSoundEngine.playTick(1.0);
+                setIsDeckOpen(true);
+              }}
+              aria-label={language === 'ar' ? 'عرض بطاقات الدرس' : 'View lesson cards'}
+              className="ios-pressable min-h-[38px] px-3 py-1.5 rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>{t.cardsBtn}</span>
+            </button>
+          </div>
         </div>
 
-        {/* Desktop 3-Zone Top Bar Contract */}
-        <div className="hidden lg:flex max-w-6xl mx-auto px-8 h-16 items-center justify-between gap-8">
-          {/* Zone 1: Brand Wordmark */}
+        {/* Desktop 3-Zone Floating Liquid Glass Bar */}
+        <div className="hidden lg:flex max-w-6xl mx-auto px-8 pt-4 pb-2 items-center justify-between gap-6">
+          {/* Zone 1: Brand Wordmark Pill */}
           <button
             type="button"
             onClick={() => setActiveTab('today')}
-            className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white font-display whitespace-nowrap shrink-0"
+            className="ios-pressable ios-glass-pill rounded-full px-4 py-2 text-base font-extrabold tracking-tight text-slate-900 dark:text-white font-display whitespace-nowrap shrink-0"
           >
             {t.brand}
           </button>
 
-          {/* Zone 2: 5 Concise Single-Line Nav Links */}
+          {/* Zone 2: Floating Liquid Glass Segmented Navigation (Single Unified Glass Capsule) */}
           <nav
             aria-label={language === 'ar' ? 'التنقل الرئيسي' : 'Primary Navigation'}
-            className="flex items-center gap-6"
+            className="ios-glass-pill rounded-full p-1"
           >
-            {tabs.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[44px] py-2 text-sm font-medium transition-colors border-b-2 whitespace-nowrap shrink-0 ${
-                    isActive
-                      ? 'text-slate-900 dark:text-white border-[var(--accent-primary)]'
-                      : 'text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
+            <TactileSegmentedTabs
+              variant="glass"
+              bare
+              size="sm"
+              ariaLabel={language === 'ar' ? 'التنقل الرئيسي' : 'Primary Navigation'}
+              value={activeTab}
+              onChange={setActiveTab}
+              options={tabs.map((tab) => ({
+                id: tab.id,
+                label: tab.label,
+              }))}
+            />
           </nav>
 
-          {/* Zone 3: 1 Primary Action */}
-          <div className="shrink-0">
+          {/* Zone 3: Sound Bell + Lesson Cards CTA */}
+          <div className="ios-glass-pill rounded-full p-1 flex items-center gap-1.5 shrink-0">
+            <TactileBellButton
+              enabled={Boolean(state.preferences.soundEnabled)}
+              onToggle={() =>
+                updatePreferences({ soundEnabled: !(state.preferences.soundEnabled ?? false) })
+              }
+              ariaLabel={language === 'ar' ? 'تبديل الصوت الفيزيائي' : 'Toggle tactile audio'}
+            />
             <button
               type="button"
-              onClick={() => setIsDeckOpen(true)}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              onClick={() => {
+                sharedSoundEngine.playTick(1.0);
+                setIsDeckOpen(true);
+              }}
+              className="ios-pressable min-h-[40px] px-4 py-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm"
             >
               <BookOpen className="w-4 h-4" />
               <span>{t.cardsFullBtn}</span>
@@ -253,8 +469,23 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content Workspace */}
-      <main className="flex-1 w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-12">
+      {/* Main Content Workspace (Swipeable Left/Right Across All 5 Menus) */}
+      <TactileSwipePager
+        isRtl={language === 'ar'}
+        canGoPrev={activeTabIndex > 0}
+        canGoNext={activeTabIndex < tabs.length - 1}
+        onGoPrev={() => {
+          if (activeTabIndex > 0) setActiveTab(tabs[activeTabIndex - 1].id);
+        }}
+        onGoNext={() => {
+          if (activeTabIndex < tabs.length - 1) setActiveTab(tabs[activeTabIndex + 1].id);
+        }}
+        className="flex-1 w-full min-w-0 flex flex-col"
+      >
+        <main
+          key={activeTab}
+          className="animate-ios-enter flex-1 w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-28 lg:pb-14"
+        >
         {activeTab === 'today' ? (
           <TodayView
             language={language}
@@ -264,288 +495,238 @@ export default function App() {
             log={currentLog}
             proteinTarget={state.proteinTarget}
             stepsTarget={state.stepsTarget}
-            implementationIntentions={state.implementationIntentions}
             onSelectDate={(isoDate) => setState((prev) => ({ ...prev, selectedDate: isoDate }))}
             onUpdateLog={updateCurrentLog}
-            onAddIntention={(trigger, action) =>
-              setState((prev) => ({
-                ...prev,
-                implementationIntentions: [
-                  { id: `ii-${Date.now()}`, trigger, action, triggeredCount: 0 },
-                  ...prev.implementationIntentions,
-                ],
-              }))
-            }
-            onTriggerIntention={(id) =>
-              setState((prev) => ({
-                ...prev,
-                implementationIntentions: prev.implementationIntentions.map((item) =>
-                  item.id === id ? { ...item, triggeredCount: item.triggeredCount + 1 } : item
-                ),
-              }))
-            }
-            onDeleteIntention={(id) =>
-              setState((prev) => ({
-                ...prev,
-                implementationIntentions: prev.implementationIntentions.filter(
-                  (item) => item.id !== id
-                ),
-              }))
-            }
-            onToggleChallenge={(id) =>
-              updateCurrentLog((prev) => ({
-                ...prev,
-                completedChallengeIds: toggleChallengeId(prev.completedChallengeIds ?? [], id),
-              }))
-            }
-            onOpenChallenges={() => {
-              setActiveTab('mindset');
-              setMindsetSubTab('challenges');
+            onNavigate={(tab, subTab) => {
+              setActiveTab(tab);
+              if (tab === 'build' && subTab) setBuildSubTab(subTab);
             }}
           />
         ) : null}
 
-        {activeTab === 'body' ? (
-          <BodyView
-            language={language}
-            selectedDate={state.selectedDate}
-            log={currentLog}
-            physicalGoal={state.physicalGoal}
-            proteinTarget={state.proteinTarget}
-            stepsTarget={state.stepsTarget}
-            weeklyWorkoutPlan={state.weeklyWorkoutPlan}
-            onUpdateLog={updateCurrentLog}
-            onUpdateGoalConfig={(goal: PhysicalGoal, protein: number, steps: number) =>
-              setState((prev) => ({
-                ...prev,
-                physicalGoal: goal,
-                proteinTarget: protein,
-                stepsTarget: steps,
-              }))
-            }
-            onUpdateWorkoutDay={(dayIndex, title, isRest) =>
-              setState((prev) => ({
-                ...prev,
-                weeklyWorkoutPlan: prev.weeklyWorkoutPlan.map((d) =>
-                  d.dayIndex === dayIndex ? { ...d, title, isRest } : d
-                ),
-              }))
-            }
-          />
-        ) : null}
+        {activeTab === 'build' ? (
+          <div className="space-y-5">
+            <IosPageHeader
+              eyebrow={
+                language === 'ar'
+                  ? `التركيز والجسد · اليوم ${dayNumber} من 90`
+                  : `Focus & Body · Day ${dayNumber} of 90`
+              }
+              title={t.tabTitles.build}
+              subtitle={
+                language === 'ar'
+                  ? 'مساحة هادئة للتركيز العميق وبناء المهارة، مع متابعة التمرين والبروتين والخطوات'
+                  : 'A calm workspace for deep focus and skill building, alongside training, protein, and steps'
+              }
+            />
 
-        {activeTab === 'focus' ? (
-          <FocusView
-            language={language}
-            log={currentLog}
-            primarySkill={state.primarySkill}
-            totalSkillMinutes={state.totalSkillMinutes}
-            detoxApps={state.detoxApps}
-            realProjects={state.realProjects}
-            onUpdatePrimarySkill={(skill) =>
-              setState((prev) => ({ ...prev, primarySkill: skill }))
-            }
-            onLogFocusMinutes={(minutes) =>
-              setState((prev) => {
-                const existing = getOrCreateDailyLog(prev, prev.selectedDate);
-                return {
-                  ...prev,
-                  totalSkillMinutes: prev.totalSkillMinutes + minutes,
-                  dailyLogs: {
-                    ...prev.dailyLogs,
-                    [prev.selectedDate]: {
-                      ...existing,
-                      focusMinutes: existing.focusMinutes + minutes,
-                    },
-                  },
-                };
-              })
-            }
-            onLogUrgeDefeated={() =>
-              updateCurrentLog((prev) => ({
-                ...prev,
-                urgesDefeated: (prev.urgesDefeated ?? 0) + 1,
-              }))
-            }
-            onToggleDetoxApp={(id) =>
-              setState((prev) => ({
-                ...prev,
-                detoxApps: prev.detoxApps.map((a) =>
-                  a.id === id ? { ...a, deletedOrRestricted: !a.deletedOrRestricted } : a
-                ),
-              }))
-            }
-            onAddDetoxApp={(name) =>
-              setState((prev) => ({
-                ...prev,
-                detoxApps: [
-                  ...prev.detoxApps,
-                  {
-                    id: `app-${Date.now()}`,
-                    name,
-                    deletedOrRestricted: true,
-                    minutesSavedPerDay: 30,
-                  },
-                ],
-              }))
-            }
-            onDeleteDetoxApp={(id) =>
-              setState((prev) => ({
-                ...prev,
-                detoxApps: prev.detoxApps.filter((a) => a.id !== id),
-              }))
-            }
-            onAddProject={(title, skillTag) =>
-              setState((prev) => ({
-                ...prev,
-                realProjects: [
-                  {
-                    id: `proj-${Date.now()}`,
-                    title,
-                    skillTag,
-                    progress: 10,
-                    status: 'active',
-                  },
-                  ...prev.realProjects,
-                ],
-              }))
-            }
-            onUpdateProjectProgress={(id, progress) =>
-              setState((prev) => ({
-                ...prev,
-                realProjects: prev.realProjects.map((p) =>
-                  p.id === id
-                    ? { ...p, progress, status: progress === 100 ? 'shipped' : 'active' }
-                    : p
-                ),
-              }))
-            }
-            onDeleteProject={(id) =>
-              setState((prev) => ({
-                ...prev,
-                realProjects: prev.realProjects.filter((p) => p.id !== id),
-              }))
-            }
-          />
-        ) : null}
+            <TactileSegmentedTabs
+              fullWidth
+              variant="glass"
+              ariaLabel={language === 'ar' ? 'أقسام التركيز والجسد' : 'Focus and body sections'}
+              value={buildSubTab}
+              onChange={setBuildSubTab}
+              options={[
+                { id: 'focus', label: language === 'ar' ? 'التركيز والمشاريع' : 'Focus & Projects' },
+                { id: 'body', label: language === 'ar' ? 'الجسد والتمرين' : 'Body & Training' },
+              ]}
+            />
 
-        {activeTab === 'mindset' ? (
-          <div className="space-y-6">
-            {/* Segmented Sub-Navigation for Goggins / Daily Brain Challenges / 90-Day Plan / Environment */}
-            <div
-              role="tablist"
-              aria-label={language === 'ar' ? 'أقسام العقلية والخطة' : 'Mindset and plan sections'}
-              className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 rounded-2xl bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80"
+            <TactileSwipePager
+              isRtl={language === 'ar'}
+              allowEdgeBubble
+              canGoPrev={buildSubIndex > 0}
+              canGoNext={buildSubIndex < buildSubOrder.length - 1}
+              onGoPrev={() => {
+                if (buildSubIndex > 0) setBuildSubTab(buildSubOrder[buildSubIndex - 1]);
+              }}
+              onGoNext={() => {
+                if (buildSubIndex < buildSubOrder.length - 1) {
+                  setBuildSubTab(buildSubOrder[buildSubIndex + 1]);
+                }
+              }}
             >
-              {(
-                [
-                  { id: 'goggins', label: t.mindsetSub.goggins },
-                  { id: 'challenges', label: t.mindsetSub.challenges },
-                  { id: 'plan', label: t.mindsetSub.plan },
-                  { id: 'environment', label: t.mindsetSub.environment },
-                ] as Array<{ id: MindsetSubTab; label: string }>
-              ).map((sub) => {
-                const isSubActive = mindsetSubTab === sub.id;
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSubActive}
-                    onClick={() => setMindsetSubTab(sub.id)}
-                    className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap truncate ${
-                      isSubActive
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {sub.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {mindsetSubTab === 'challenges' ? (
-              <DailyChallengesView
+            {buildSubTab === 'focus' ? (
+              <FocusView
                 language={language}
-                completedChallengeIds={currentLog.completedChallengeIds ?? []}
-                customChallenges={state.customChallenges ?? []}
-                onToggleChallenge={(id) =>
+                log={currentLog}
+                primarySkill={state.primarySkill}
+                totalSkillMinutes={state.totalSkillMinutes}
+                detoxApps={state.detoxApps}
+                realProjects={state.realProjects}
+                onUpdatePrimarySkill={(skill) =>
+                  setState((prev) => ({ ...prev, primarySkill: skill }))
+                }
+                onLogFocusMinutes={(minutes) =>
+                  setState((prev) => {
+                    const existing = getOrCreateDailyLog(prev, prev.selectedDate);
+                    return {
+                      ...prev,
+                      totalSkillMinutes: prev.totalSkillMinutes + minutes,
+                      dailyLogs: {
+                        ...prev.dailyLogs,
+                        [prev.selectedDate]: {
+                          ...existing,
+                          focusMinutes: existing.focusMinutes + minutes,
+                        },
+                      },
+                    };
+                  })
+                }
+                onLogUrgeDefeated={() =>
                   updateCurrentLog((prev) => ({
                     ...prev,
-                    completedChallengeIds: toggleChallengeId(prev.completedChallengeIds ?? [], id),
+                    urgesDefeated: (prev.urgesDefeated ?? 0) + 1,
                   }))
                 }
-                onCompleteChallenge={(id) =>
-                  updateCurrentLog((prev) => ({
-                    ...prev,
-                    completedChallengeIds: (prev.completedChallengeIds ?? []).includes(id)
-                      ? prev.completedChallengeIds
-                      : [...(prev.completedChallengeIds ?? []), id],
-                  }))
-                }
-                onAddCustomChallenge={(title, scienceNote, durationSec) =>
+                onToggleDetoxApp={(id) =>
                   setState((prev) => ({
                     ...prev,
-                    customChallenges: [
-                      { id: `cch-${Date.now()}`, title, scienceNote, durationSec },
-                      ...(prev.customChallenges ?? []),
+                    detoxApps: prev.detoxApps.map((a) =>
+                      a.id === id ? { ...a, deletedOrRestricted: !a.deletedOrRestricted } : a
+                    ),
+                  }))
+                }
+                onAddDetoxApp={(name) =>
+                  setState((prev) => ({
+                    ...prev,
+                    detoxApps: [
+                      ...prev.detoxApps,
+                      {
+                        id: `app-${Date.now()}`,
+                        name,
+                        deletedOrRestricted: true,
+                        minutesSavedPerDay: 30,
+                      },
                     ],
                   }))
                 }
-                onDeleteCustomChallenge={(id) =>
+                onDeleteDetoxApp={(id) =>
                   setState((prev) => ({
                     ...prev,
-                    customChallenges: (prev.customChallenges ?? []).filter((c) => c.id !== id),
+                    detoxApps: prev.detoxApps.filter((a) => a.id !== id),
                   }))
                 }
-              />
-            ) : null}
-
-            {mindsetSubTab === 'goggins' ? (
-              <GogginsMindsetView
-                language={language}
-                cookieJar={state.cookieJar}
-                accountabilityMirrorNote={state.accountabilityMirrorNote}
-                favoriteQuoteIds={state.favoriteQuoteIds}
-                onAddCookieVictory={(victory) =>
+                onAddProject={(title, skillTag) =>
                   setState((prev) => ({
                     ...prev,
-                    cookieJar: [
-                      { id: `cj-${Date.now()}`, victory, dateLabel: prev.selectedDate },
-                      ...prev.cookieJar,
+                    realProjects: [
+                      {
+                        id: `proj-${Date.now()}`,
+                        title,
+                        skillTag,
+                        progress: 10,
+                        status: 'active',
+                      },
+                      ...prev.realProjects,
                     ],
                   }))
                 }
-                onDeleteCookieVictory={(id) =>
+                onUpdateProjectProgress={(id, progress) =>
                   setState((prev) => ({
                     ...prev,
-                    cookieJar: prev.cookieJar.filter((item) => item.id !== id),
+                    realProjects: prev.realProjects.map((p) =>
+                      p.id === id
+                        ? { ...p, progress, status: progress === 100 ? 'shipped' : 'active' }
+                        : p
+                    ),
                   }))
                 }
-                onUpdateMirrorNote={(note) =>
-                  setState((prev) => ({ ...prev, accountabilityMirrorNote: note }))
-                }
-                onToggleFavoriteQuote={(quoteId) =>
+                onDeleteProject={(id) =>
                   setState((prev) => ({
                     ...prev,
-                    favoriteQuoteIds: prev.favoriteQuoteIds.includes(quoteId)
-                      ? prev.favoriteQuoteIds.filter((id) => id !== quoteId)
-                      : [...prev.favoriteQuoteIds, quoteId],
+                    realProjects: prev.realProjects.filter((p) => p.id !== id),
                   }))
                 }
               />
-            ) : null}
+            ) : (
+              <BodyView
+                language={language}
+                selectedDate={state.selectedDate}
+                log={currentLog}
+                physicalGoal={state.physicalGoal}
+                proteinTarget={state.proteinTarget}
+                stepsTarget={state.stepsTarget}
+                weeklyWorkoutPlan={state.weeklyWorkoutPlan}
+                onUpdateLog={updateCurrentLog}
+                onUpdateGoalConfig={(goal: PhysicalGoal, protein: number, steps: number) =>
+                  setState((prev) => ({
+                    ...prev,
+                    physicalGoal: goal,
+                    proteinTarget: protein,
+                    stepsTarget: steps,
+                  }))
+                }
+                onUpdateWorkoutDay={(dayIndex, title, isRest) =>
+                  setState((prev) => ({
+                    ...prev,
+                    weeklyWorkoutPlan: prev.weeklyWorkoutPlan.map((d) =>
+                      d.dayIndex === dayIndex ? { ...d, title, isRest } : d
+                    ),
+                  }))
+                }
+              />
+            )}
+            </TactileSwipePager>
+          </div>
+        ) : null}
 
-            {mindsetSubTab === 'plan' ? (
+        {activeTab === 'plan' ? (
+          <div className="space-y-5">
+            <IosPageHeader
+              eyebrow={
+                language === 'ar'
+                  ? `الخطة والعقلية · اليوم ${dayNumber} من 90`
+                  : `Plan & Mindset · Day ${dayNumber} of 90`
+              }
+              title={t.tabTitles.plan}
+              subtitle={
+                language === 'ar'
+                  ? 'أهداف الـ 90 يوماً والبيئة، التحديات اليومية البسيطة، وعقلية غوغينز بدون تعقيد'
+                  : '90-day goals & environment, simple daily challenges, and Goggins mindset without clutter'
+              }
+            />
+
+            <TactileSegmentedTabs
+              fullWidth
+              variant="glass"
+              ariaLabel={language === 'ar' ? 'أقسام الخطة والعقلية' : 'Plan and mindset sections'}
+              value={planSubTab}
+              onChange={setPlanSubTab}
+              options={[
+                { id: 'goals', label: t.planSub.goals },
+                { id: 'challenges', label: t.planSub.challenges },
+                { id: 'goggins', label: t.planSub.goggins },
+              ]}
+            />
+
+            <TactileSwipePager
+              isRtl={language === 'ar'}
+              allowEdgeBubble
+              canGoPrev={planSubIndex > 0}
+              canGoNext={planSubIndex < planSubOrder.length - 1}
+              onGoPrev={() => {
+                if (planSubIndex > 0) setPlanSubTab(planSubOrder[planSubIndex - 1]);
+              }}
+              onGoNext={() => {
+                if (planSubIndex < planSubOrder.length - 1) {
+                  setPlanSubTab(planSubOrder[planSubIndex + 1]);
+                }
+              }}
+            >
+            {planSubTab === 'goals' ? (
               <AuditPlanView
                 language={language}
                 startDate={state.startDate}
                 selectedDate={state.selectedDate}
+                log={currentLog}
                 unhappinessItems={state.unhappinessItems}
                 stuckHabits={state.stuckHabits}
                 selectedAreaIds={state.selectedAreaIds}
                 goals90={state.goals90}
+                socialBoundaries={state.socialBoundaries}
+                promises={state.promises}
+                sundayReviews={state.sundayReviews}
                 onAddUnhappiness={(text) =>
                   setState((prev) => ({
                     ...prev,
@@ -619,18 +800,6 @@ export default function App() {
                     goals90: prev.goals90.filter((g) => g.id !== id),
                   }))
                 }
-                onOpenDeck={() => setIsDeckOpen(true)}
-              />
-            ) : null}
-
-            {mindsetSubTab === 'environment' ? (
-              <EnvironmentView
-                language={language}
-                selectedDate={state.selectedDate}
-                log={currentLog}
-                socialBoundaries={state.socialBoundaries}
-                promises={state.promises}
-                sundayReviews={state.sundayReviews}
                 onUpdateLog={updateCurrentLog}
                 onToggleSocialBoundary={(id) =>
                   setState((prev) => ({
@@ -682,8 +851,82 @@ export default function App() {
                     ],
                   }))
                 }
+                onOpenDeck={() => setIsDeckOpen(true)}
               />
             ) : null}
+
+            {planSubTab === 'challenges' ? (
+              <DailyChallengesView
+                language={language}
+                completedChallengeIds={currentLog.completedChallengeIds ?? []}
+                customChallenges={state.customChallenges ?? []}
+                onToggleChallenge={(id) =>
+                  updateCurrentLog((prev) => ({
+                    ...prev,
+                    completedChallengeIds: toggleChallengeId(prev.completedChallengeIds ?? [], id),
+                  }))
+                }
+                onCompleteChallenge={(id) =>
+                  updateCurrentLog((prev) => ({
+                    ...prev,
+                    completedChallengeIds: (prev.completedChallengeIds ?? []).includes(id)
+                      ? prev.completedChallengeIds
+                      : [...(prev.completedChallengeIds ?? []), id],
+                  }))
+                }
+                onAddCustomChallenge={(title, scienceNote, durationSec) =>
+                  setState((prev) => ({
+                    ...prev,
+                    customChallenges: [
+                      { id: `cch-${Date.now()}`, title, scienceNote, durationSec },
+                      ...(prev.customChallenges ?? []),
+                    ],
+                  }))
+                }
+                onDeleteCustomChallenge={(id) =>
+                  setState((prev) => ({
+                    ...prev,
+                    customChallenges: (prev.customChallenges ?? []).filter((c) => c.id !== id),
+                  }))
+                }
+              />
+            ) : null}
+
+            {planSubTab === 'goggins' ? (
+              <GogginsMindsetView
+                language={language}
+                cookieJar={state.cookieJar}
+                accountabilityMirrorNote={state.accountabilityMirrorNote}
+                favoriteQuoteIds={state.favoriteQuoteIds}
+                onAddCookieVictory={(victory) =>
+                  setState((prev) => ({
+                    ...prev,
+                    cookieJar: [
+                      { id: `cj-${Date.now()}`, victory, dateLabel: prev.selectedDate },
+                      ...prev.cookieJar,
+                    ],
+                  }))
+                }
+                onDeleteCookieVictory={(id) =>
+                  setState((prev) => ({
+                    ...prev,
+                    cookieJar: prev.cookieJar.filter((item) => item.id !== id),
+                  }))
+                }
+                onUpdateMirrorNote={(note) =>
+                  setState((prev) => ({ ...prev, accountabilityMirrorNote: note }))
+                }
+                onToggleFavoriteQuote={(quoteId) =>
+                  setState((prev) => ({
+                    ...prev,
+                    favoriteQuoteIds: prev.favoriteQuoteIds.includes(quoteId)
+                      ? prev.favoriteQuoteIds.filter((id) => id !== quoteId)
+                      : [...prev.favoriteQuoteIds, quoteId],
+                  }))
+                }
+              />
+            ) : null}
+            </TactileSwipePager>
           </div>
         ) : null}
 
@@ -712,53 +955,95 @@ export default function App() {
           <SettingsView
             preferences={state.preferences}
             protocolDay={dayNumber}
+            googleUser={
+              googleUser
+                ? {
+                    displayName: googleUser.displayName,
+                    email: googleUser.email,
+                    photoURL: googleUser.photoURL,
+                  }
+                : null
+            }
+            hasDriveToken={hasDriveToken}
+            cloudBackupModified={cloudBackupMeta?.modifiedTime ?? null}
+            cloudBusy={cloudBusy}
+            cloudMessage={cloudMessage}
             onUpdatePreferences={updatePreferences}
             onExportJson={handleExportJson}
             onImportJson={handleImportJson}
             onResetProtocol={handleResetProtocol}
+            onGoogleSignIn={handleGoogleSignIn}
+            onGoogleSignOut={handleGoogleSignOut}
+            onCloudSaveRequest={handleCloudSaveRequest}
+            onCloudRestoreRequest={() => setPendingCloudAction('restore_backup')}
+            onCloudDeleteRequest={() => setPendingCloudAction('delete_backup')}
+            onOpenSplash={() => {
+              setState((prev) => ({ ...prev, hasStarted: false }));
+            }}
           />
         ) : null}
       </main>
+      </TactileSwipePager>
 
-      {/* Fixed Bottom Thumb Navigation Bar (Mobile Only, 64px) */}
-      <nav
-        aria-label={language === 'ar' ? 'شريط التنقل السفلي' : 'Bottom Navigation'}
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#080C16]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800/80 pb-safe"
-      >
-        <div className="grid grid-cols-6 items-center h-16">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[44px] h-full flex flex-col items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0 px-0.5 ${
-                  isActive
-                    ? 'text-[var(--accent-text)]'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                <Icon className="w-[18px] h-[18px]" />
-                <span className="text-[10px] font-medium tracking-tight leading-none">
-                  {tab.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* iOS 27 Floating Liquid Glass Bottom Tab Bar (Mobile Only) */}
+      <TactileFloatingTabBar
+        items={tabs}
+        activeId={activeTab}
+        onSelect={setActiveTab}
+        ariaLabel={language === 'ar' ? 'شريط التنقل السفلي' : 'Bottom Navigation'}
+      />
 
       {/* Original 6-Slide Lesson Deck Modal */}
       <LessonDeckModal
         language={language}
         isOpen={isDeckOpen}
         onClose={() => setIsDeckOpen(false)}
-        onNavigateTab={(tab, subTab) => {
-          setActiveTab(tab);
-          if (subTab) setMindsetSubTab(subTab);
-        }}
+        onNavigateTab={handleNavigateFromDeck}
+      />
+
+      {/* Explicit Confirmation Dialog for Mutating / Destructive Google Drive Operations */}
+      <IosConfirmDialog
+        isOpen={pendingCloudAction !== null}
+        busy={cloudBusy}
+        destructive={pendingCloudAction === 'delete_backup'}
+        title={
+          pendingCloudAction === 'overwrite_backup'
+            ? language === 'ar'
+              ? 'تحديث النسخة الاحتياطية على Google Drive؟'
+              : 'Update Google Drive Backup?'
+            : pendingCloudAction === 'restore_backup'
+              ? language === 'ar'
+                ? 'استعادة النسخة من Google Drive؟'
+                : 'Restore Backup from Google Drive?'
+              : language === 'ar'
+                ? 'حذف النسخة الاحتياطية السحابية؟'
+                : 'Delete Google Drive Backup?'
+        }
+        description={
+          pendingCloudAction === 'overwrite_backup'
+            ? language === 'ar'
+              ? 'سيتم استبدال ملف السجل السابق (protocol-90-state.json) في مجلد تطبيقك على Google Drive ببياناتك الحالية.'
+              : 'This will overwrite your existing backup file (protocol-90-state.json) in Google Drive with your current progress.'
+            : pendingCloudAction === 'restore_backup'
+              ? language === 'ar'
+                ? 'سيتم استبدال بيانات جهازك الحالية بالنسخة المحفوظة في Google Drive.'
+                : 'This will replace your current device logs with the saved backup from Google Drive.'
+              : language === 'ar'
+                ? 'سيتم حذف ملف النسخة الاحتياطية نهائياً من Google Drive ولن يتأثر سجل جهازك الحالي.'
+                : 'This will permanently delete your cloud backup file from Google Drive. Your local device data will remain untouched.'
+        }
+        confirmLabel={
+          pendingCloudAction === 'delete_backup'
+            ? language === 'ar'
+              ? 'نعم، احذف النسخة'
+              : 'Delete Backup'
+            : language === 'ar'
+              ? 'تأكيد التنفيذ'
+              : 'Confirm'
+        }
+        cancelLabel={language === 'ar' ? 'إلغاء' : 'Cancel'}
+        onConfirm={() => void handleConfirmCloudAction()}
+        onCancel={() => setPendingCloudAction(null)}
       />
     </div>
   );

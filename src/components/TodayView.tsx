@@ -1,25 +1,21 @@
 import React, { useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
-  BrainCircuit,
-  Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Flame,
+  Footprints,
   Moon,
+  MoonStar,
   Plus,
   ShieldAlert,
+  Timer,
   Trash2,
-  Zap,
 } from 'lucide-react';
-import { SCIENCE_DAILY_CHALLENGES } from '../data/dailyChallenges';
 import { GOGGINS_QUOTES } from '../data/goggins';
-import {
-  AppLanguage,
-  DailyLog,
-  DailyTask,
-  ImplementationIntention,
-} from '../types/protocol';
+import { PRAYER_LIST } from '../data/spiritual';
+import { sharedSoundEngine } from '../moments/sound';
+import { AppLanguage, BuildSubTab, DailyLog, DailyTask, TabId } from '../types/protocol';
 import {
   calculateDailyDisciplineScore,
   calculateSleepDurationHours,
@@ -27,7 +23,15 @@ import {
   getShortDayLabel,
   shiftIsoDate,
 } from '../utils/protocol';
-import { RingProgress } from './RingProgress';
+import {
+  IosPageHeader,
+  TactileCheckItem,
+  TactileOdometer,
+  TactileRippleButton,
+  TactileStretchToggle,
+  TactileTideGauge,
+} from './TactilePrimitives';
+import { TactileSwipePager } from './TactileSwipePager';
 
 interface TodayViewProps {
   language: AppLanguage;
@@ -37,14 +41,9 @@ interface TodayViewProps {
   log: DailyLog;
   proteinTarget: number;
   stepsTarget: number;
-  implementationIntentions: ImplementationIntention[];
   onSelectDate: (isoDate: string) => void;
   onUpdateLog: (updater: (prev: DailyLog) => DailyLog) => void;
-  onAddIntention: (trigger: string, action: string) => void;
-  onTriggerIntention: (id: string) => void;
-  onDeleteIntention: (id: string) => void;
-  onToggleChallenge?: (id: string) => void;
-  onOpenChallenges?: () => void;
+  onNavigate: (tab: TabId, subTab?: BuildSubTab) => void;
 }
 
 export const TodayView: React.FC<TodayViewProps> = ({
@@ -55,30 +54,29 @@ export const TodayView: React.FC<TodayViewProps> = ({
   log,
   proteinTarget,
   stepsTarget,
-  implementationIntentions,
   onSelectDate,
   onUpdateLog,
-  onAddIntention,
-  onTriggerIntention,
-  onDeleteIntention,
-  onToggleChallenge,
-  onOpenChallenges,
+  onNavigate,
 }) => {
   const isAr = language === 'ar';
   const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [showAddTask, setShowAddTask] = useState(false);
   const [editingHardest, setEditingHardest] = useState(false);
   const [hardestDraft, setHardestDraft] = useState(log.hardestTaskTitle);
+  const [showSleepTimes, setShowSleepTimes] = useState(false);
   const [formError, setFormError] = useState('');
-
-  const [triggerDraft, setTriggerDraft] = useState('');
-  const [actionDraft, setActionDraft] = useState('');
 
   const score = calculateDailyDisciplineScore(log, proteinTarget, stepsTarget);
   const dayNumber = getProtocolDayNumber(startDate, selectedDate);
   const sleepDuration = calculateSleepDurationHours(log.sleepTime, log.wakeTime);
   const dailyQuote = GOGGINS_QUOTES[(dayNumber - 1) % GOGGINS_QUOTES.length];
 
+  const prayersDone = PRAYER_LIST.filter(
+    (p) => log.spiritual.prayers[p.id] === 'mosque' || log.spiritual.prayers[p.id] === 'outside'
+  ).length;
+
   const dateStrip = Array.from({ length: 7 }, (_, i) => shiftIsoDate(todayIso, i - 3));
+  const selectedDayIdx = dateStrip.indexOf(selectedDate);
 
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,6 +97,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
       tasks: [task, ...prev.tasks],
     }));
     setNewTaskTitle('');
+    setShowAddTask(false);
   };
 
   const handleSaveHardest = (e: React.FormEvent) => {
@@ -110,11 +109,39 @@ export const TodayView: React.FC<TodayViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 min-w-0 w-full">
-      {/* Horizontal 7-Day Date Scroller */}
+    <div className="space-y-5 min-w-0 w-full">
+      <IosPageHeader
+        eyebrow={
+          isAr
+            ? `اليوم ${dayNumber} من 90`
+            : `Day ${dayNumber} of 90`
+        }
+        title={isAr ? 'يومك بهدوء' : 'Calm Daily Execution'}
+        subtitle={
+          isAr
+            ? 'ركّز على المهمة الأهم أولاً وأتمم أساسيات يومك بلا تشتيت'
+            : 'Complete your hardest task first and lock in today’s essentials without noise'
+        }
+      />
+
+      {/* Unified 7-Day Week Capsule (Swipeable Day-by-Day) */}
+      <TactileSwipePager
+        isRtl={isAr}
+        allowEdgeBubble
+        canGoPrev={selectedDayIdx > 0}
+        canGoNext={selectedDayIdx >= 0 && selectedDayIdx < dateStrip.length - 1}
+        onGoPrev={() => {
+          if (selectedDayIdx > 0) onSelectDate(dateStrip[selectedDayIdx - 1]);
+        }}
+        onGoNext={() => {
+          if (selectedDayIdx >= 0 && selectedDayIdx < dateStrip.length - 1) {
+            onSelectDate(dateStrip[selectedDayIdx + 1]);
+          }
+        }}
+      >
       <section
         aria-label={isAr ? 'اختيار اليوم' : 'Select Date'}
-        className="w-full max-w-full grid grid-cols-7 gap-1.5 sm:flex sm:items-center sm:gap-2 sm:overflow-x-auto no-scrollbar pb-1"
+        className="w-full max-w-full ios-glass-pill rounded-[24px] p-1.5 grid grid-cols-7 gap-1"
       >
         {dateStrip.map((iso) => {
           const { dayName, dayNum } = getShortDayLabel(iso, language);
@@ -124,14 +151,17 @@ export const TodayView: React.FC<TodayViewProps> = ({
             <button
               key={iso}
               type="button"
-              onClick={() => onSelectDate(iso)}
-              className={`min-h-[54px] min-w-0 sm:min-w-[64px] px-1 sm:px-3 py-2 rounded-2xl flex flex-col items-center justify-center transition-colors whitespace-nowrap sm:shrink-0 border ${
+              onClick={() => {
+                sharedSoundEngine.playTick(isSelected ? 0.94 : 1.06);
+                onSelectDate(iso);
+              }}
+              className={`ios-pressable min-h-[50px] min-w-0 px-1 py-1.5 rounded-[18px] flex flex-col items-center justify-center transition-colors whitespace-nowrap ${
                 isSelected
-                  ? 'bg-[var(--accent-primary)] border-[var(--accent-border)] text-white'
-                  : 'bg-white dark:bg-[#0D1320] border-slate-200 dark:border-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#141D2F]'
+                  ? 'bg-[var(--accent-primary)] text-white shadow-sm'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
               }`}
             >
-              <span className="text-[10px] sm:text-[11px] opacity-85 truncate max-w-full">
+              <span className="text-[10px] sm:text-[11px] opacity-85 truncate max-w-full font-medium">
                 {isToday ? (isAr ? 'اليوم' : 'Today') : dayName}
               </span>
               <span className="text-xs sm:text-sm font-bold font-mono tabular-nums mt-0.5">
@@ -141,65 +171,49 @@ export const TodayView: React.FC<TodayViewProps> = ({
           );
         })}
       </section>
+      </TactileSwipePager>
 
-      {/* Daily David Goggins Motivation Strip */}
-      <section className="bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
-          «{isAr ? dailyQuote.quoteAr : dailyQuote.quoteEn}»
-        </p>
-        <span className="text-xs text-[var(--accent-text)] font-medium whitespace-nowrap">
-          David Goggins · {dailyQuote.sourceBook}
-        </span>
-      </section>
-
-      {/* Top Row: Discipline Score Ring + Hardest Task Before Social Media */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch min-w-0">
-        <section className="lg:col-span-5 min-w-0 bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 flex items-center justify-between gap-4">
-          <div className="space-y-2 min-w-0">
-            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {isAr
-                ? `اليوم ${dayNumber} من 90 · انضباطك اليومي`
-                : `Day ${dayNumber} of 90 · Daily Discipline`}
-            </p>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white font-display">
-              {isAr
-                ? score.percentage >= 80
-                  ? 'تنفيذ صارم ومنضبط'
-                  : score.percentage >= 40
-                    ? 'مستمر في البناء'
-                    : 'ابدأ بالمهمة الأصعب'
-                : score.percentage >= 80
-                  ? 'Relentless Execution'
-                  : score.percentage >= 40
-                    ? 'Building Momentum'
-                    : 'Attack the Hardest Task'}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed tabular-nums">
-              {isAr
-                ? `أتممت ${score.completedCount} من ${score.totalCount} معايير يومية بدون انتظار الحافز.`
-                : `Completed ${score.completedCount} of ${score.totalCount} standards without waiting for motivation.`}
-            </p>
-          </div>
-          <RingProgress
+      {/* Single Calm Hero Row: Score Gauge + Hardest Task Before Social Media */}
+      <section className="ios-card-hero rounded-[28px] p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <div className="lg:col-span-4 flex items-center justify-between lg:justify-start gap-4 lg:border-e border-black/[0.06] dark:border-white/[0.08] lg:pe-6">
+          <TactileTideGauge
             value={score.completedCount}
             max={score.totalCount}
-            size={92}
-            strokeWidth={8}
-            centerLabel={`${score.percentage}%`}
+            size={88}
             subLabel={`${score.completedCount}/${score.totalCount}`}
           />
-        </section>
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-semibold text-[var(--accent-text)] tabular-nums">
+              {isAr ? `الالتزام اليومي · ${score.percentage}%` : `Daily Score · ${score.percentage}%`}
+            </p>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white font-display">
+              {isAr
+                ? score.percentage >= 80
+                  ? 'ثبات رائع'
+                  : score.percentage >= 40
+                    ? 'على المسار'
+                    : 'ابدأ بالأصعب'
+                : score.percentage >= 80
+                  ? 'Steady Discipline'
+                  : score.percentage >= 40
+                    ? 'On Track'
+                    : 'Start With Focus'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {isAr
+                ? `${score.completedCount} من ${score.totalCount} معايير`
+                : `${score.completedCount} of ${score.totalCount} complete`}
+            </p>
+          </div>
+        </div>
 
-        {/* Hardest Task Before Social Media */}
-        <section className="lg:col-span-7 min-w-0 bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div className="lg:col-span-8 space-y-3 min-w-0">
           <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-[var(--accent-text)] inline-flex items-center gap-1.5">
+            <div className="space-y-1 min-w-0">
+              <p className="text-xs font-semibold text-[var(--accent-text)] inline-flex items-center gap-1.5">
                 <ShieldAlert className="w-3.5 h-3.5" />
                 <span>
-                  {isAr
-                    ? 'أنجز أصعب مهامك قبل فتح وسائل التواصل الاجتماعي'
-                    : 'Complete your hardest task before opening social media'}
+                  {isAr ? 'أولوية اليوم قبل فتح السوشيال ميديا' : 'Priority Before Social Media'}
                 </span>
               </p>
               {!editingHardest ? (
@@ -215,7 +229,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   setHardestDraft(log.hardestTaskTitle);
                   setEditingHardest(true);
                 }}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1B263D] text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap shrink-0"
+                className="ios-pressable min-h-[36px] px-3.5 py-1 rounded-full bg-black/[0.05] dark:bg-white/[0.09] hover:bg-black/[0.09] dark:hover:bg-white/[0.15] text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
               >
                 {isAr ? 'تعديل' : 'Edit'}
               </button>
@@ -229,19 +243,19 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 value={hardestDraft}
                 onChange={(e) => setHardestDraft(e.target.value)}
                 aria-label={isAr ? 'المهمة الأصعب اليوم' : 'Hardest task today'}
-                className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)]"
+                className="flex-1 min-w-0 min-h-[44px] px-4 py-2 rounded-full bg-black/[0.04] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)]"
               />
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                  className="ios-pressable min-h-[44px] px-5 py-2 rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-white whitespace-nowrap shrink-0"
                 >
                   {isAr ? 'حفظ' : 'Save'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditingHardest(false)}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#141D2F] text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap shrink-0"
+                  className="ios-pressable min-h-[44px] px-4 py-2 rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
@@ -250,419 +264,273 @@ export const TodayView: React.FC<TodayViewProps> = ({
           ) : (
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                sharedSoundEngine.playSnap(!log.hardestTaskBeforeSocial);
                 onUpdateLog((prev) => ({
                   ...prev,
                   hardestTaskBeforeSocial: !prev.hardestTaskBeforeSocial,
-                }))
-              }
-              className={`w-full min-h-[48px] px-4 py-3 rounded-2xl border text-sm font-semibold inline-flex items-center justify-between gap-3 transition-colors ${
+                }));
+              }}
+              className={`ios-pressable w-full min-h-[48px] px-4 py-2.5 rounded-[18px] text-sm font-semibold inline-flex items-center justify-between gap-3 transition-colors ${
                 log.hardestTaskBeforeSocial
-                  ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-slate-900 dark:text-white'
-                  : 'bg-slate-100 dark:bg-[#141D2F] border-slate-200 dark:border-slate-700/70 text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1A253B]'
+                  ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)] text-slate-900 dark:text-white'
+                  : 'ios-inset-group text-slate-800 dark:text-slate-100'
               }`}
             >
               <span>
                 {isAr
                   ? log.hardestTaskBeforeSocial
-                    ? 'تم إنجاز المهمة الأصعب قبل فتح السوشيال ميديا'
-                    : 'اضغط لتأكيد الإنجاز قبل فتح السوشيال ميديا'
+                    ? 'أنجزت المهمة الأصعب قبل السوشيال ميديا'
+                    : 'اضغط لتأكيد الإنجاز قبل السوشيال ميديا'
                   : log.hardestTaskBeforeSocial
-                    ? 'Completed hardest task before social media'
-                    : 'Tap to confirm completion before social media'}
+                    ? 'Hardest task completed before social media'
+                    : 'Tap when completed before social media'}
               </span>
-              <span
-                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                  log.hardestTaskBeforeSocial
-                    ? 'bg-[var(--accent-primary)] text-white'
-                    : 'bg-slate-300 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                <Check className="w-4 h-4" />
-              </span>
+              <TactileStretchToggle checked={log.hardestTaskBeforeSocial} size="sm" />
             </button>
           )}
-        </section>
+        </div>
+      </section>
+
+      {/* Quiet Quick-Jump Bar (Replaces Noisy 4-Card Bento Grid) */}
+      <div className="ios-card rounded-[22px] p-2 grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          onClick={() => onNavigate('spiritual')}
+          className="ios-pressable min-h-[46px] px-1.5 sm:px-3 py-2 rounded-[16px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors"
+        >
+          <MoonStar className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+          <span className="whitespace-nowrap tabular-nums">
+            {isAr ? `الصلوات ${prayersDone}/5` : `Prayers ${prayersDone}/5`}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('build', 'focus')}
+          className="ios-pressable min-h-[46px] px-1.5 sm:px-3 py-2 rounded-[16px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors"
+        >
+          <Timer className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+          <span className="whitespace-nowrap tabular-nums">
+            {isAr ? `التركيز ${log.focusMinutes}د` : `Focus ${log.focusMinutes}m`}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('build', 'body')}
+          className="ios-pressable min-h-[46px] px-1.5 sm:px-3 py-2 rounded-[16px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors"
+        >
+          <Footprints className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+          <span className="whitespace-nowrap tabular-nums">
+            {log.stepsCount.toLocaleString('en-US')} {isAr ? 'خطوة' : 'steps'}
+          </span>
+        </button>
       </div>
 
-      {/* Second Row: Sleep/Discipline Controls + Daily Task List */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0">
-        <section className="lg:col-span-5 min-w-0 bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 space-y-5">
-          <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white font-display">
-              {isAr ? 'نظام النوم والالتزام' : 'Sleep & Discipline Rules'}
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isAr
-                ? 'اضبط ساعات نومك واستيقاظك وتوقف عن انتظار الحافز'
-                : 'Regulate sleep hours and execute without relying on motivation'}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 min-w-0">
-            <label className="block min-w-0 space-y-1.5">
-              <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <Moon className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                <span>{isAr ? 'وقت النوم' : 'Bedtime'}</span>
-              </span>
-              <input
-                type="time"
-                value={log.sleepTime}
-                onChange={(e) =>
-                  onUpdateLog((prev) => ({ ...prev, sleepTime: e.target.value }))
-                }
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
-              />
-            </label>
-
-            <label className="block min-w-0 space-y-1.5">
-              <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                <span>{isAr ? 'الاستيقاظ' : 'Wake up'}</span>
-              </span>
-              <input
-                type="time"
-                value={log.wakeTime}
-                onChange={(e) =>
-                  onUpdateLog((prev) => ({ ...prev, wakeTime: e.target.value }))
-                }
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
-              />
-            </label>
-          </div>
-
-          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums border-b border-slate-200 dark:border-slate-800/80 pb-3">
-            {isAr ? 'مدة النوم المخططة: ' : 'Planned sleep: '}
-            <strong className="text-slate-900 dark:text-slate-100">
-              {sleepDuration} {isAr ? 'ساعات' : 'hrs'}
-            </strong>
-          </p>
-
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateLog((prev) => ({ ...prev, sleepScheduleKept: !prev.sleepScheduleKept }))
-              }
-              className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1A253B] flex items-center justify-between gap-3 text-start transition-colors"
-            >
-              <span className="text-sm text-slate-800 dark:text-slate-200">
-                {isAr ? 'التزمت بساعات النوم والاستيقاظ' : 'Kept sleep & wake schedule'}
-              </span>
-              <span
-                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                  log.sleepScheduleKept
-                    ? 'bg-[var(--accent-primary)] text-white'
-                    : 'bg-slate-300 dark:bg-slate-800 text-slate-500'
-                }`}
-              >
-                <Check className="w-4 h-4" />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateLog((prev) => ({ ...prev, plannedNightBefore: !prev.plannedNightBefore }))
-              }
-              className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1A253B] flex items-center justify-between gap-3 text-start transition-colors"
-            >
-              <span className="text-sm text-slate-800 dark:text-slate-200">
-                {isAr ? 'خططت ليومي في الليلة السابقة' : 'Planned day the night before'}
-              </span>
-              <span
-                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                  log.plannedNightBefore
-                    ? 'bg-[var(--accent-primary)] text-white'
-                    : 'bg-slate-300 dark:bg-slate-800 text-slate-500'
-                }`}
-              >
-                <Check className="w-4 h-4" />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateLog((prev) => ({
-                  ...prev,
-                  actedWithoutMotivation: !prev.actedWithoutMotivation,
-                }))
-              }
-              className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1A253B] flex items-center justify-between gap-3 text-start transition-colors"
-            >
-              <span className="text-sm text-slate-800 dark:text-slate-200 inline-flex items-center gap-2">
-                <Flame className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                <span>
-                  {isAr ? 'أنجزت بدون الاعتماد على الحافز' : 'Executed without relying on motivation'}
-                </span>
-              </span>
-              <span
-                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                  log.actedWithoutMotivation
-                    ? 'bg-[var(--accent-primary)] text-white'
-                    : 'bg-slate-300 dark:bg-slate-800 text-slate-500'
-                }`}
-              >
-                <Check className="w-4 h-4" />
-              </span>
-            </button>
-          </div>
-        </section>
-
-        {/* Daily Action List */}
-        <section className="lg:col-span-7 min-w-0 bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 space-y-4">
+      {/* Main Clean 2-Column Workspace: Today's Tasks + 3 Core Rules */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Today's Tasks */}
+        <section className="lg:col-span-7 ios-card rounded-[26px] p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white font-display">
-                {isAr ? 'خطة اليوم التنفيذية' : 'Daily Action Plan'}
+                {isAr ? 'مهام اليوم' : 'Today’s Tasks'}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                {log.tasks.filter((t) => t.completed).length} / {log.tasks.length}{' '}
-                {isAr ? 'مهام مكتملة' : 'tasks completed'}
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums flex items-center gap-1">
+                <TactileOdometer value={log.tasks.filter((t) => t.completed).length} />
+                <span>/ {log.tasks.length}</span>
+                <span>{isAr ? 'مكتمل' : 'done'}</span>
               </p>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAddTask((v) => !v)}
+              className="ios-pressable min-h-[38px] px-3.5 py-1.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isAr ? 'مهمة جديدة' : 'New Task'}</span>
+            </button>
           </div>
 
-          <form onSubmit={handleAddTask} className="space-y-1.5">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={newTaskTitle}
-                onChange={(e) => {
-                  setNewTaskTitle(e.target.value);
-                  if (formError) setFormError('');
-                }}
-                placeholder={
-                  isAr
-                    ? 'أضف مهمة واضحة ليومك أو للغد...'
-                    : 'Add a clear task for today or tomorrow...'
-                }
-                aria-label={isAr ? 'عنوان المهمة الجديدة' : 'New task title'}
-                className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
-              />
-              <button
-                type="submit"
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة' : 'Add'}</span>
-              </button>
-            </div>
-            {formError ? <p className="text-xs text-rose-500">{formError}</p> : null}
-          </form>
+          {showAddTask ? (
+            <form onSubmit={handleAddTask} className="space-y-1.5 animate-ios-enter">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  autoFocus
+                  value={newTaskTitle}
+                  onChange={(e) => {
+                    setNewTaskTitle(e.target.value);
+                    if (formError) setFormError('');
+                  }}
+                  placeholder={isAr ? 'اكتب مهمة واضحة ليومك...' : 'Clear task for today...'}
+                  aria-label={isAr ? 'عنوان المهمة الجديدة' : 'New task title'}
+                  className="flex-1 min-w-0 min-h-[44px] px-4 py-2 rounded-full bg-black/[0.045] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.08] text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+                <TactileRippleButton
+                  type="submit"
+                  soundMode="snap"
+                  className="ios-pressable min-h-[44px] px-4 py-2 rounded-full bg-[var(--accent-primary)] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                >
+                  {isAr ? 'حفظ' : 'Save'}
+                </TactileRippleButton>
+              </div>
+              {formError ? <p className="text-xs text-rose-500 px-2">{formError}</p> : null}
+            </form>
+          ) : null}
 
           {log.tasks.length === 0 ? (
-            <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400 border border-dashed border-slate-300 dark:border-slate-800 rounded-2xl">
-              {isAr
-                ? 'لا توجد مهام مضافة لهذا اليوم بعد. خطط ليومك الآن.'
-                : 'No tasks for this day yet. Plan your day now.'}
+            <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400 ios-inset-group">
+              {isAr ? 'لا توجد مهام اليوم. أضف أول مهمة بهدوء.' : 'No tasks yet. Add one calmly.'}
             </div>
           ) : (
-            <ul className="divide-y divide-slate-200 dark:divide-slate-800/70">
+            <ul className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
               {log.tasks.map((task) => (
-                <li key={task.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateLog((prev) => ({
-                        ...prev,
-                        tasks: prev.tasks.map((t) =>
-                          t.id === task.id ? { ...t, completed: !t.completed } : t
-                        ),
-                      }))
-                    }
-                    className="flex-1 min-h-[44px] flex items-center gap-3 text-start"
-                  >
-                    <span
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                        task.completed
-                          ? 'bg-[var(--accent-primary)] text-white'
-                          : 'bg-slate-100 dark:bg-[#141D2F] border border-slate-300 dark:border-slate-700 text-transparent'
-                      }`}
+                <TactileCheckItem
+                  key={task.id}
+                  checked={task.completed}
+                  label={task.title}
+                  onToggle={() =>
+                    onUpdateLog((prev) => ({
+                      ...prev,
+                      tasks: prev.tasks.map((t) =>
+                        t.id === task.id ? { ...t, completed: !t.completed } : t
+                      ),
+                    }))
+                  }
+                  rightAction={
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateLog((prev) => ({
+                          ...prev,
+                          tasks: prev.tasks.filter((t) => t.id !== task.id),
+                        }))
+                      }
+                      aria-label={`${isAr ? 'حذف المهمة' : 'Delete task'}: ${task.title}`}
+                      className="ios-pressable min-h-[38px] min-w-[38px] rounded-full text-slate-400 hover:text-rose-500 flex items-center justify-center shrink-0"
                     >
-                      <Check className="w-3.5 h-3.5" />
-                    </span>
-                    <span
-                      className={`text-sm leading-snug ${
-                        task.completed
-                          ? 'line-through text-slate-400 dark:text-slate-500'
-                          : 'text-slate-800 dark:text-slate-100'
-                      }`}
-                    >
-                      {task.title}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateLog((prev) => ({
-                        ...prev,
-                        tasks: prev.tasks.filter((t) => t.id !== task.id),
-                      }))
-                    }
-                    aria-label={`${isAr ? 'حذف المهمة' : 'Delete task'}: ${task.title}`}
-                    className="min-h-[44px] min-w-[44px] rounded-xl text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-[#141D2F] flex items-center justify-center transition-colors shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </li>
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  }
+                />
               ))}
             </ul>
           )}
         </section>
+
+        {/* Sleep & 3 Daily Rules */}
+        <section className="lg:col-span-5 ios-card rounded-[26px] p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-display">
+                {isAr ? 'أساسيات الانضباط والنوم' : 'Sleep & Core Rules'}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                {isAr
+                  ? `النوم: ${log.sleepTime} – ${log.wakeTime} (${sleepDuration} س)`
+                  : `Sleep: ${log.sleepTime} – ${log.wakeTime} (${sleepDuration}h)`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSleepTimes((v) => !v)}
+              className="ios-pressable min-h-[36px] px-3 py-1 rounded-full bg-black/[0.05] dark:bg-white/[0.08] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span>{isAr ? 'الأوقات' : 'Hours'}</span>
+              {showSleepTimes ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+
+          {showSleepTimes ? (
+            <div className="grid grid-cols-2 gap-3 animate-ios-enter">
+              <label className="block min-w-0 space-y-1">
+                <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                  <Moon className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                  <span>{isAr ? 'النوم' : 'Bedtime'}</span>
+                </span>
+                <input
+                  type="time"
+                  value={log.sleepTime}
+                  onChange={(e) =>
+                    onUpdateLog((prev) => ({ ...prev, sleepTime: e.target.value }))
+                  }
+                  className="w-full min-h-[42px] px-3 py-1.5 rounded-[14px] bg-black/[0.045] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.08] text-sm text-slate-900 dark:text-white font-mono tabular-nums"
+                />
+              </label>
+              <label className="block min-w-0 space-y-1">
+                <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                  <span>{isAr ? 'الاستيقاظ' : 'Wake'}</span>
+                </span>
+                <input
+                  type="time"
+                  value={log.wakeTime}
+                  onChange={(e) =>
+                    onUpdateLog((prev) => ({ ...prev, wakeTime: e.target.value }))
+                  }
+                  className="w-full min-h-[42px] px-3 py-1.5 rounded-[14px] bg-black/[0.045] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.08] text-sm text-slate-900 dark:text-white font-mono tabular-nums"
+                />
+              </label>
+            </div>
+          ) : null}
+
+          <div className="ios-inset-group divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => {
+                sharedSoundEngine.playSnap(!log.sleepScheduleKept);
+                onUpdateLog((prev) => ({ ...prev, sleepScheduleKept: !prev.sleepScheduleKept }));
+              }}
+              className="ios-pressable w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-3 text-start"
+            >
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                {isAr ? 'التزمت بموعد النوم والاستيقاظ' : 'Kept sleep & wake schedule'}
+              </span>
+              <TactileStretchToggle checked={log.sleepScheduleKept} size="sm" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sharedSoundEngine.playSnap(!log.plannedNightBefore);
+                onUpdateLog((prev) => ({ ...prev, plannedNightBefore: !prev.plannedNightBefore }));
+              }}
+              className="ios-pressable w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-3 text-start"
+            >
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                {isAr ? 'خططت ليومي قبل النوم' : 'Planned day the night before'}
+              </span>
+              <TactileStretchToggle checked={log.plannedNightBefore} size="sm" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sharedSoundEngine.playSnap(!log.actedWithoutMotivation);
+                onUpdateLog((prev) => ({
+                  ...prev,
+                  actedWithoutMotivation: !prev.actedWithoutMotivation,
+                }));
+              }}
+              className="ios-pressable w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-3 text-start"
+            >
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-100 inline-flex items-center gap-2">
+                <Flame className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+                <span>{isAr ? 'أنجزت بدون انتظار الحافز' : 'Acted without motivation'}</span>
+              </span>
+              <TactileStretchToggle checked={log.actedWithoutMotivation} size="sm" />
+            </button>
+          </div>
+        </section>
       </div>
 
-      {/* Behavioral Psychology: Implementation Intentions (If-Then Protocol) */}
-      <section className="bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 space-y-4">
-        <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white font-display flex items-center gap-2">
-            <Zap className="w-4 h-4 text-[var(--accent-text)]" />
-            <span>
-              {isAr
-                ? 'خطط التنفيذ السلوكية (إذا حدث المحفز ← فسأفعل)'
-                : 'Behavioral Implementation Intentions (If-Then Plans)'}
-            </span>
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isAr
-              ? 'أسلوب علمي معتمد في علم النفس السلوكي لكسر العادات التلقائية قبل وقوعها'
-              : 'Evidence-based trigger-replacement rules to intercept habits before relapse'}
-          </p>
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!triggerDraft.trim() || !actionDraft.trim()) return;
-            onAddIntention(triggerDraft.trim(), actionDraft.trim());
-            setTriggerDraft('');
-            setActionDraft('');
-          }}
-          className="grid grid-cols-1 sm:grid-cols-12 gap-2"
-        >
-          <input
-            type="text"
-            value={triggerDraft}
-            onChange={(e) => setTriggerDraft(e.target.value)}
-            placeholder={isAr ? 'إذا حدث... (مثال: شعرت بالملل ليلاً)' : 'If trigger...'}
-            aria-label={isAr ? 'المحفز' : 'If trigger'}
-            className="sm:col-span-5 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
-          />
-          <input
-            type="text"
-            value={actionDraft}
-            onChange={(e) => setActionDraft(e.target.value)}
-            placeholder={isAr ? 'فسأفعل... (مثال: أقرأ 5 صفحات فوراً)' : 'Then action...'}
-            aria-label={isAr ? 'الاستجابة البديلة' : 'Then action'}
-            className="sm:col-span-5 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#060911] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
-          />
-          <button
-            type="submit"
-            className="sm:col-span-2 min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white whitespace-nowrap"
-          >
-            {isAr ? 'إضافة قاعدة' : 'Add Rule'}
-          </button>
-        </form>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {implementationIntentions.map((rule) => (
-            <div
-              key={rule.id}
-              className="p-4 rounded-2xl bg-slate-50 dark:bg-[#141D2F]/60 border border-slate-200 dark:border-slate-800/80 flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-[var(--accent-text)]">{rule.trigger}</p>
-                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                  {rule.action}
-                </p>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800/70">
-                <button
-                  type="button"
-                  onClick={() => onTriggerIntention(rule.id)}
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold tabular-nums whitespace-nowrap"
-                >
-                  {isAr ? `نجحت في تطبيقه (${rule.triggeredCount})` : `Applied (${rule.triggeredCount})`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteIntention(rule.id)}
-                  aria-label={isAr ? 'حذف القاعدة' : 'Delete rule'}
-                  className="min-h-[40px] min-w-[40px] rounded-xl text-slate-400 hover:text-rose-500 flex items-center justify-center"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-      {/* Featured Science-Backed Daily Brain Challenge */}
-      {(() => {
-        const dayIdx = (getProtocolDayNumber(startDate, selectedDate) - 1) % SCIENCE_DAILY_CHALLENGES.length;
-        const featured = SCIENCE_DAILY_CHALLENGES[dayIdx] ?? SCIENCE_DAILY_CHALLENGES[0];
-        const done = (log.completedChallengeIds ?? []).includes(featured.id);
-        const totalDone = (log.completedChallengeIds ?? []).length;
-
-        return (
-          <section className="bg-white dark:bg-[#0D1320] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1.5 min-w-0">
-              <p className="text-xs font-medium text-[var(--accent-text)] inline-flex items-center gap-1.5 tabular-nums">
-                <BrainCircuit className="w-4 h-4" />
-                <span>
-                  {isAr
-                    ? `التحدي العصبي لليوم · منجز ${totalDone}/${SCIENCE_DAILY_CHALLENGES.length}`
-                    : `Today's Neuro Challenge · ${totalDone}/${SCIENCE_DAILY_CHALLENGES.length} done`}
-                </span>
-              </p>
-              <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-display">
-                {isAr ? featured.titleAr : featured.titleEn}
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                {isAr ? featured.scienceAr : featured.scienceEn}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {onToggleChallenge ? (
-                <button
-                  type="button"
-                  onClick={() => onToggleChallenge(featured.id)}
-                  className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
-                    done
-                      ? 'bg-[var(--accent-primary)] text-white'
-                      : 'bg-slate-100 dark:bg-[#141D2F] hover:bg-slate-200 dark:hover:bg-[#1B263D] text-slate-800 dark:text-slate-100'
-                  }`}
-                >
-                  <Check className="w-4 h-4" />
-                  <span>
-                    {done
-                      ? isAr
-                        ? 'تم إنجاز التحدي'
-                        : 'Completed'
-                      : isAr
-                        ? 'تم التنفيذ اليوم'
-                        : 'Mark Done'}
-                  </span>
-                </button>
-              ) : null}
-
-              {onOpenChallenges ? (
-                <button
-                  type="button"
-                  onClick={onOpenChallenges}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-text)] hover:opacity-90 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <span>{isAr ? 'عرض الـ 10 تحديات' : 'All 10 Challenges'}</span>
-                  {isAr ? <ArrowLeft className="w-3.5 h-3.5" /> : <ArrowRight className="w-3.5 h-3.5" />}
-                </button>
-              ) : null}
-            </div>
-          </section>
-        );
-      })()}
+      {/* Quiet Single-Line Daily Quote */}
+      <p className="text-center text-xs text-slate-500 dark:text-slate-400 px-3 pt-1">
+        «{isAr ? dailyQuote.quoteAr : dailyQuote.quoteEn}» — David Goggins
+      </p>
     </div>
   );
 };
