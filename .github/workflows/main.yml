@@ -21,7 +21,7 @@ jobs:
       - name: Build Web Assets (if Firebase config present)
         run: |
           if [ -f package.json ] && [ -f firebase-applet-config.json ]; then
-            npm install
+            npm install --legacy-peer-deps
             npm run build
             rm -rf android-studio-project/app/src/main/assets/*
             cp -r dist/* android-studio-project/app/src/main/assets/
