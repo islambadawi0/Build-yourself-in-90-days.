@@ -10,13 +10,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Build Web Assets (if full source present)
+      - name: Build Web Assets (if Firebase config present)
         run: |
           if [ -f package.json ] && [ -f firebase-applet-config.json ]; then
             npm install
@@ -24,24 +26,37 @@ jobs:
             rm -rf android-studio-project/app/src/main/assets/*
             cp -r dist/* android-studio-project/app/src/main/assets/
             rm -f android-studio-project/app/src/main/assets/*.zip
+          else
+            echo "Using prebuilt android-studio-project/app/src/main/assets"
           fi
 
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK 35 & Gradle 8.9 and Build APK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MGR="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -z "$SDK_MGR" ]; then
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            curl -sL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline.zip
+            unzip -q /tmp/cmdline.zip -d "$SDK_ROOT/cmdline-tools"
+            mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            SDK_MGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          export ANDROID_HOME="$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+          yes | "$SDK_MGR" --licenses >/dev/null || true
+          "$SDK_MGR" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          curl -sL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+          unzip -q -o /tmp/gradle.zip -d /tmp
+          /tmp/gradle-8.9/bin/gradle -p android-studio-project assembleDebug --no-daemon
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Build Debug APK
-        working-directory: android-studio-project
-        run: gradle assembleDebug --no-daemon
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
           name: how-to-fix-yourself-apk
           path: android-studio-project/app/build/outputs/apk/debug/app-debug.apk
